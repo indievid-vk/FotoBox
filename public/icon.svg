@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0A0A0C"/>
+  <rect x="28" y="28" width="456" height="456" rx="88" stroke="#26262C" stroke-width="6"/>
+  <!-- Viewfinder corners -->
+  <path d="M108 164V108H164" stroke="#F2B705" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M404 164V108H348" stroke="#F2B705" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M108 348V404H164" stroke="#F2B705" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M404 348V404H348" stroke="#F2B705" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Rule of thirds subtle lines -->
+  <line x1="198" y1="128" x2="198" y2="384" stroke="#F4F4F5" stroke-opacity="0.18" stroke-width="3"/>
+  <line x1="314" y1="128" x2="314" y2="384" stroke="#F4F4F5" stroke-opacity="0.18" stroke-width="3"/>
+  <line x1="128" y1="198" x2="384" y2="198" stroke="#F4F4F5" stroke-opacity="0.18" stroke-width="3"/>
+  <line x1="128" y1="314" x2="384" y2="314" stroke="#F4F4F5" stroke-opacity="0.18" stroke-width="3"/>
+  <!-- Aperture ring -->
+  <circle cx="256" cy="256" r="88" stroke="#F4F4F5" stroke-width="12"/>
+  <circle cx="256" cy="256" r="36" stroke="#F2B705" stroke-width="10"/>
+  <!-- Power point dot -->
+  <circle cx="314" cy="198" r="10" fill="#F2B705"/>
+</svg>

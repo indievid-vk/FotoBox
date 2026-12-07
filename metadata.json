@@ -1,0 +1,6 @@
+{
+  "name": "КадрМастер",
+  "description": "Интерактивный помощник для начинающих фотографов с направляющими композиции, AR-позами и подсказками настроек камеры в реальном времени.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
