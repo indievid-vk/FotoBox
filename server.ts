@@ -47,7 +47,7 @@ const ANALYSIS_RESPONSE_SCHEMA = {
     recommendedPoseId: {
       type: Type.STRING,
       description:
-        'If human detected or portrait mode: one of rembrandt-34, window-profile, confident-business, walking-street, closeup-eyes, seated-cafe. Otherwise empty string.',
+        'If human detected or portrait mode: one of rembrandt-34, window-profile, confident-business, walking-street, closeup-eyes, seated-cafe, couple-portrait, full-body-standing, child-eye-level. Otherwise empty string.',
     },
     subjectTarget: {
       type: Type.OBJECT,
@@ -148,7 +148,7 @@ async function startServer() {
         '1) Определи, есть ли человек в кадре (isHumanDetected).',
         '2) Подбери оптимальную сетку композиции (thirds, golden, diagonals или center) и укажи точную целевую зону (subjectTarget x,y,width,height в процентах 0-100), где лучше всего расположить объект или глаза модели.',
         '3) Дай конкретные настройки камеры (выдержка, диафрагма, ISO, фокусное расстояние, баланс белого) с простым объяснением для новичка.',
-        '4) Если в кадре человек или выбран портретный режим — дай точные советы по самому выигрышному ракурсу, освещению лица (Рембрандт, петлевой, мягкий свет от окна и т.д.), позе (плечи, подбородок, руки) и выражению лица, и выбери подходящую AR-позу из списка: rembrandt-34, window-profile, confident-business, walking-street, closeup-eyes, seated-cafe.',
+        '4) Если в кадре человек или выбран портретный режим — дай точные советы по самому выигрышному ракурсу, освещению лица (Рембрандт, петлевой, мягкий свет от окна и т.д.), позе (плечи, подбородок, руки) и выражению лица, и выбери подходящую AR-позу из списка: rembrandt-34, window-profile, confident-business, walking-street, closeup-eyes, seated-cafe, couple-portrait, full-body-standing, child-eye-level.',
         'Если человека в кадре нет, в полях portraitAdvice кратко укажи, как применить аналогичный свет, если в эту сцену встанет человек.',
         'Пиши строго на русском языке, кратко, чётко, без воды и без вводных фраз.',
       ].join('\n');
@@ -207,6 +207,119 @@ async function startServer() {
       res.status(500).json({
         error: 'Не удалось выполнить ИИ-анализ кадра. Повторите попытку.',
       });
+    }
+  });
+
+  app.post('/api/critique-shot', async (req, res) => {
+    try {
+      const { imageBase64, mimeType, mode } = req.body ?? {};
+      if (typeof imageBase64 !== 'string' || imageBase64.length < 100 || imageBase64.length > 5_500_000) {
+        res.status(400).json({ error: 'Некорректные данные снимка для разбора.' });
+        return;
+      }
+
+      const safeMime =
+        mimeType === 'image/png' || mimeType === 'image/webp' || mimeType === 'image/jpeg'
+          ? mimeType
+          : 'image/jpeg';
+      const safeMode = typeof mode === 'string' && VALID_MODES.has(mode) ? mode : 'auto';
+
+      const ai = getGeminiClient();
+
+      const critiqueSchema = {
+        type: Type.OBJECT,
+        properties: {
+          recommendedCrop: {
+            type: Type.OBJECT,
+            properties: {
+              x: { type: Type.NUMBER, description: 'Left edge of optimal crop rectangle in percent 0-40.' },
+              y: { type: Type.NUMBER, description: 'Top edge of optimal crop rectangle in percent 0-40.' },
+              width: { type: Type.NUMBER, description: 'Width of optimal crop rectangle in percent 45-96.' },
+              height: { type: Type.NUMBER, description: 'Height of optimal crop rectangle in percent 45-96.' },
+            },
+            required: ['x', 'y', 'width', 'height'],
+          },
+          cropReason: {
+            type: Type.STRING,
+            description: 'Short Russian explanation (1-2 sentences) of why this crop improves composition.',
+          },
+          distractions: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '1-3 concise Russian notes on distracting edges, clutter, poles, or harsh spots in the frame.',
+          },
+          improvements: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '2-3 specific practical Russian tips to make the next take noticeably stronger.',
+          },
+          strengths: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '1-2 things that already work well in this photograph (in Russian).',
+          },
+        },
+        required: ['recommendedCrop', 'cropReason', 'distractions', 'improvements', 'strengths'],
+      };
+
+      const prompt = [
+        `Ты — фоторедактор и преподаватель фотографии. Разбери готовый снимок новичка (режим: ${safeMode}).`,
+        '1) Предложи оптимальную рамку кадрирования (recommendedCrop: x, y, width, height в процентах 0–100), которая улучшит баланс, уберёт лишнее по краям и поставит главный акцент сильнее. Следи, чтобы x+width <= 100 и y+height <= 100.',
+        '2) Назови 1–3 отвлекающих элемента на фоне или у краёв кадра (если фон чистый — так и отметь).',
+        '3) Дай 2–3 конкретные практические правки для следующего дубля и 1–2 сильные стороны снимка.',
+        'Пиши строго на русском языке, кратко и дружелюбно.',
+      ].join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            { inlineData: { mimeType: safeMime, data: imageBase64 } },
+            { text: prompt },
+          ],
+        },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: critiqueSchema,
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'Пустой ответ при разборе кадра.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      // Clamp crop rect safely within [0, 100]
+      const rx = Math.max(0, Math.min(45, Number(parsed.recommendedCrop?.x ?? 8)));
+      const ry = Math.max(0, Math.min(45, Number(parsed.recommendedCrop?.y ?? 6)));
+      const rw = Math.max(40, Math.min(100 - rx, Number(parsed.recommendedCrop?.width ?? 82)));
+      const rh = Math.max(40, Math.min(100 - ry, Number(parsed.recommendedCrop?.height ?? 84)));
+
+      res.json({
+        critique: {
+          recommendedCrop: { x: rx, y: ry, width: rw, height: rh },
+          cropReason: parsed.cropReason || 'Более плотное кадрирование убирает лишнее по краям.',
+          distractions: Array.isArray(parsed.distractions) ? parsed.distractions : [],
+          improvements: Array.isArray(parsed.improvements) ? parsed.improvements : [],
+          strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
+          source: 'ai',
+        },
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      console.error('Shot critique error:', message);
+      if (message === 'API_KEY_MISSING') {
+        res.status(503).json({ error: 'Ключ Gemini API не настроен на сервере.' });
+        return;
+      }
+      if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
+        res.status(429).json({ error: 'Превышен лимит запросов к ИИ-разбору. Попробуйте чуть позже.' });
+        return;
+      }
+      res.status(500).json({ error: 'Не удалось выполнить ИИ-разбор снимка.' });
     }
   });
 

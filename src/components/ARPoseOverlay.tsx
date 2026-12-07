@@ -264,6 +264,118 @@ export const ARPoseOverlay: React.FC<ARPoseOverlayProps> = ({
               )}
             </>
           )}
+
+          {poseId === 'couple-portrait' && (
+            <>
+              {/* Taller partner on right */}
+              <path
+                d="M196 298 L200 184 C202 162 214 148 228 142 L228 128 C216 122 210 108 210 92 C210 70 224 54 242 54 C260 54 274 70 274 92 C274 108 266 122 256 128 L258 144 C280 156 294 180 298 220 L302 298"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Second partner slightly lower & leaning in on left */}
+              <path
+                d="M104 298 L112 222 C118 186 134 166 154 156 L156 144 C146 136 142 122 144 106 C146 86 160 72 178 74 C194 76 206 92 204 112 C202 128 194 140 184 146 L188 160 C200 168 208 182 210 202 L212 298"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Triangle composition line connecting heads & embrace */}
+              <path
+                d="M174 104 L242 86 M140 218 L242 86 L278 218"
+                stroke="#F2B705"
+                strokeOpacity="0.65"
+                strokeWidth="1.4"
+                strokeDasharray="5 4"
+              />
+              <circle cx="170" cy="106" r="2.8" fill="#F2B705" />
+              <circle cx="236" cy="88" r="2.8" fill="#F2B705" />
+
+              {showCues && (
+                <>
+                  <text x="86" y="66" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Разная высота голов
+                  </text>
+                  <text x="278" y="90" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    В одной плоскости фокуса
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'full-body-standing' && (
+            <>
+              {/* Top headroom & bottom foot clearance guides */}
+              <line x1="120" y1="24" x2="280" y2="24" stroke="#F2B705" strokeOpacity="0.55" strokeWidth="1.2" strokeDasharray="4 4" />
+              <line x1="110" y1="282" x2="290" y2="282" stroke="#F2B705" strokeOpacity="0.55" strokeWidth="1.2" strokeDasharray="4 4" />
+              {/* Full-length standing S-curve silhouette */}
+              <circle cx="200" cy="54" r="17" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.1" />
+              <path
+                d="M192 72 L170 84 C158 92 154 114 156 144 L168 148 L174 112 L176 164 L168 232 L176 276 L192 276 L194 220 L204 176 L216 226 L228 274 L244 272 L228 220 L226 164 L228 112 L236 146 L246 144 C248 114 242 92 228 84 L208 72 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Weight shift center vertical line */}
+              <line x1="196" y1="74" x2="186" y2="274" stroke="#F2B705" strokeWidth="1.3" strokeDasharray="5 4" />
+              <circle cx="195" cy="52" r="2.6" fill="#F2B705" />
+              <circle cx="206" cy="52" r="2.6" fill="#F2B705" />
+
+              {showCues && (
+                <>
+                  <text x="236" y="54" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Камера на уровне груди
+                  </text>
+                  <text x="242" y="218" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Вес на задней ноге
+                  </text>
+                  <text x="148" y="294" fill="#F2B705" fontSize="9" fontFamily="Manrope, sans-serif">
+                    Не обрезайте обувь
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'child-eye-level' && (
+            <>
+              {/* Low eye-level seated child silhouette */}
+              <circle cx="200" cy="110" r="28" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.2" />
+              <path
+                d="M150 264 C140 250 144 228 164 218 L170 156 C174 146 184 140 200 140 C216 140 226 146 230 156 L236 218 C256 228 260 250 250 264 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Eye-level horizontal line */}
+              <line x1="100" y1="108" x2="300" y2="108" stroke="#F2B705" strokeWidth="1.6" strokeDasharray="5 4" />
+              <circle cx="190" cy="108" r="3" fill="#F2B705" />
+              <circle cx="210" cy="108" r="3" fill="#F2B705" />
+              {/* Ground line */}
+              <line x1="70" y1="266" x2="330" y2="266" stroke="#F4F4F5" strokeOpacity="0.32" strokeWidth="1.3" strokeDasharray="6 4" />
+
+              {showCues && (
+                <>
+                  <text x="242" y="100" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Присядьте до уровня глаз
+                  </text>
+                  <text x="150" y="284" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Выдержка 1/500 с для движений
+                  </text>
+                </>
+              )}
+            </>
+          )}
         </g>
       </svg>
     </div>

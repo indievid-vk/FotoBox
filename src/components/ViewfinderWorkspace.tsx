@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import confetti from 'canvas-confetti';
 import {
   Aperture,
   Camera,
   Check,
+  CheckCircle2,
+  Contrast,
   FlipHorizontal2,
   Focus,
   Grid3X3,
@@ -16,9 +19,13 @@ import {
   Sparkles,
   Sun,
   SwitchCamera,
+  Target,
   Upload,
   UserRound,
+  Volume2,
+  VolumeX,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { PORTRAIT_POSES, SHOOTING_MODE_META, TRAINING_SCENES } from '../data/presets';
 import type {
@@ -26,13 +33,16 @@ import type {
   CapturedShot,
   GuideType,
   OpticalMetrics,
+  PhotoMission,
   ShootingMode,
   SourceType,
   SubjectTargetBox,
 } from '../types/photo';
 import { analyzeSourcePixels } from '../utils/opticalAnalyzer';
+import { isSpeechSupported, speakCoachCue, stopVoiceCoach } from '../utils/voiceCoach';
 import { ARPoseOverlay } from './ARPoseOverlay';
 import { CompositionOverlay } from './CompositionOverlay';
+import { ZebraOverlay } from './ZebraOverlay';
 
 interface ViewfinderWorkspaceProps {
   mode: ShootingMode;
@@ -44,6 +54,10 @@ interface ViewfinderWorkspaceProps {
   onSaveShot: (shot: CapturedShot) => void;
   isOnline: boolean;
   onJumpToPortraitLibrary: () => void;
+  activeMission: PhotoMission | null;
+  onClearMission: () => void;
+  onCompleteMission: (missionId: string) => void;
+  completedMissionIds: string[];
 }
 
 const GUIDE_OPTIONS: { id: GuideType; label: string }[] = [
@@ -75,6 +89,10 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   onSaveShot,
   isOnline,
   onJumpToPortraitLibrary,
+  activeMission,
+  onClearMission,
+  onCompleteMission,
+  completedMissionIds,
 }) => {
   // Media source state
   const [sourceType, setSourceType] = useState<SourceType>('scene');
@@ -84,11 +102,13 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
 
-  // Composition & AR overlay controls
+  // Composition, Zebra, Voice & AR overlay controls
   const [guide, setGuide] = useState<GuideType>('thirds');
   const [flipGolden, setFlipGolden] = useState(false);
   const [showTargetZone, setShowTargetZone] = useState(true);
   const [showHorizon, setShowHorizon] = useState(true);
+  const [showZebra, setShowZebra] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [horizonDeg, setHorizonDeg] = useState(0);
   const [arOpacity, setArOpacity] = useState(0.62);
   const [arMirrored, setArMirrored] = useState(false);
@@ -123,6 +143,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   const imageRef = useRef<HTMLImageElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const speechAvailable = useMemo(() => isSpeechSupported(), []);
 
   const activeScene = useMemo(
     () => TRAINING_SCENES.find((s) => s.id === selectedSceneId) ?? TRAINING_SCENES[0],
@@ -133,6 +154,24 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     () => PORTRAIT_POSES.find((p) => p.id === activePoseId) ?? PORTRAIT_POSES[0],
     [activePoseId]
   );
+
+  // Pre-configure viewfinder when user launches a Photo Mission
+  useEffect(() => {
+    if (!activeMission) return;
+    setGuide(activeMission.recommendedGuide);
+    if (activeMission.recommendedSceneId && sourceType !== 'camera') {
+      setSelectedSceneId(activeMission.recommendedSceneId);
+      setSourceType('scene');
+      setPan({ x: 0, y: 0 });
+      setZoom(1.1);
+    }
+    if (activeMission.recommendedPoseId) {
+      onSelectPose(activeMission.recommendedPoseId);
+      onToggleArPose(true);
+    } else {
+      onToggleArPose(false);
+    }
+  }, [activeMission?.id]);
 
   // Effective target placement box: AI target > AR pose target (in portrait) > mode default
   const effectiveTargetBox: SubjectTargetBox = useMemo(() => {
@@ -229,6 +268,11 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     };
   }, [sourceType, facingMode, startCamera, stopCamera]);
 
+  // Stop voice speech on unmount
+  useEffect(() => {
+    return () => stopVoiceCoach();
+  }, []);
+
   // Device orientation horizon level on mobile devices
   useEffect(() => {
     const handleOrientation = (e: DeviceOrientationEvent) => {
@@ -262,7 +306,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     return () => window.clearInterval(interval);
   }, [runOpticalPass]);
 
-  // Capture current viewfinder frame as clean JPEG base64 (for Gemini AI or saving to gallery)
+  // Capture current viewfinder frame as clean JPEG base64
   const captureFrameBase64 = useCallback(
     (maxWidth = 640, quality = 0.82): string | null => {
       const canvas = document.createElement('canvas');
@@ -380,12 +424,14 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
         };
         setAiAnalysis(result);
 
-        // Apply recommended guide smoothly
+        if (voiceEnabled && result.quickAction) {
+          speakCoachCue(result.quickAction, { force: true });
+        }
+
         if (['thirds', 'golden', 'diagonals', 'center'].includes(result.recommendedGuide)) {
           setGuide(result.recommendedGuide as GuideType);
         }
 
-        // If human detected, switch to portrait assistance & highlight recommended AR pose
         if (result.isHumanDetected) {
           if (mode !== 'portrait') {
             onModeChange('portrait');
@@ -401,7 +447,17 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     } finally {
       setIsAnalyzingAi(false);
     }
-  }, [isOnline, isAnalyzingAi, captureFrameBase64, mode, metrics, onModeChange, onSelectPose, onToggleArPose]);
+  }, [
+    isOnline,
+    isAnalyzingAi,
+    captureFrameBase64,
+    mode,
+    metrics,
+    voiceEnabled,
+    onModeChange,
+    onSelectPose,
+    onToggleArPose,
+  ]);
 
   // Optional auto AI refresh loop when enabled and online
   useEffect(() => {
@@ -456,47 +512,42 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
-  // Shutter capture
-  const handleCaptureShot = () => {
-    const dataUrl = captureFrameBase64(960, 0.85);
-    if (!dataUrl) return;
-
-    setShutterFlash(true);
-    window.setTimeout(() => setShutterFlash(false), 180);
-
-    const shot: CapturedShot = {
-      id: `shot-${Date.now()}`,
-      dataUrl,
-      createdAt: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
-      mode,
-      guide,
-      poseName: mode === 'portrait' && showArPose ? activePose.name : null,
-      aperture: practiceManual
-        ? APERTURE_STOPS[apertureIdx]
-        : aiAnalysis?.cameraSettings.aperture ?? metrics?.recommendedAperture ?? 'f/2.0',
-      shutter: practiceManual
-        ? SHUTTER_STOPS[shutterIdx]
-        : aiAnalysis?.cameraSettings.shutter ?? metrics?.recommendedShutter ?? '1/250 с',
-      iso: practiceManual
-        ? ISO_STOPS[isoIdx]
-        : aiAnalysis?.cameraSettings.iso ?? metrics?.recommendedIso ?? 'ISO 200',
-      note: aiAnalysis?.quickAction || metrics?.liveCompositionTip || 'Тренировочный снимок',
-      aiSummary: aiAnalysis?.compositionAdvice,
-    };
-
-    onSaveShot(shot);
-    setSavedToast('Снимок сохранён в галерею');
-    window.setTimeout(() => setSavedToast(null), 2400);
-  };
-
-  // Simulated exposure filter when user turns on Manual Practice Dials
-  const manualVisualFilter = useMemo(() => {
-    if (!practiceManual) return undefined;
-    // Baseline indices: aperture 2 (f/2.0), shutter 2 (1/250), iso 1 (ISO 200) -> 0 EV
+  // Simulated exposure brightness multiplier when user turns on Manual Practice Dials
+  const manualBrightnessMultiplier = useMemo(() => {
+    if (!practiceManual) return 1;
     const evOffset = (2 - apertureIdx) * 0.45 + (shutterIdx - 2) * 0.55 + (isoIdx - 1) * 0.5;
-    const brightness = Math.max(0.42, Math.min(1.85, 1 + evOffset * 0.28));
-    return `brightness(${brightness.toFixed(2)})`;
+    return Math.max(0.42, Math.min(1.85, 1 + evOffset * 0.28));
   }, [practiceManual, apertureIdx, shutterIdx, isoIdx]);
+
+  const manualVisualFilter = practiceManual ? `brightness(${manualBrightnessMultiplier.toFixed(2)})` : undefined;
+
+  // Evaluate live Active Mission conditions
+  const missionChecks = useMemo(() => {
+    if (!activeMission) return null;
+    const items: { label: string; ok: boolean }[] = [
+      {
+        label: `Режим «${SHOOTING_MODE_META[activeMission.mode].label}»`,
+        ok: mode === activeMission.mode,
+      },
+    ];
+    if (activeMission.requireLevelHorizon) {
+      items.push({ label: 'Ровный горизонт (±1.5°)', ok: Math.abs(horizonDeg) <= 1.5 });
+    }
+    if (activeMission.requireAlignedSubject) {
+      items.push({ label: 'Объект в целевой зоне', ok: Boolean(metrics?.isAlignedToTarget) });
+    }
+    if (activeMission.requireOptimalLight) {
+      items.push({
+        label: 'Сбалансированный свет',
+        ok: metrics?.lightingStatus === 'optimal',
+      });
+    }
+    if (activeMission.requireAiCheck) {
+      items.push({ label: 'Выполнен «ИИ-анализ»', ok: Boolean(aiAnalysis) });
+    }
+    const allReady = items.every((i) => i.ok);
+    return { items, allReady };
+  }, [activeMission, mode, horizonDeg, metrics, aiAnalysis]);
 
   // Display values (AI overrides local recommendations when freshly analyzed)
   const displayAperture = practiceManual
@@ -521,8 +572,134 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
       ? metrics.liveCompositionTip
       : metrics?.liveCompositionTip || 'Наведите объект в обозначенную зону композиции');
 
+  // Hands-free Russian Voice Coach live guidance
+  useEffect(() => {
+    if (!voiceEnabled) {
+      stopVoiceCoach();
+      return;
+    }
+    if (liveQuickPrompt) {
+      speakCoachCue(liveQuickPrompt, { cooldownMs: 6500 });
+    }
+  }, [voiceEnabled, liveQuickPrompt]);
+
+  const handleToggleVoice = () => {
+    if (!speechAvailable) return;
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        speakCoachCue('Голосовой помощник включён. ' + liveQuickPrompt, { force: true });
+      } else {
+        stopVoiceCoach();
+      }
+      return next;
+    });
+  };
+
+  const handleSpeakModelDirection = () => {
+    if (!speechAvailable) return;
+    const poseLine = aiAnalysis?.isHumanDetected
+      ? `${aiAnalysis.portraitAdvice.pose} ${aiAnalysis.portraitAdvice.expression}`
+      : `${activePose.poseTip} ${activePose.expressionTip}`;
+    speakCoachCue(poseLine, { force: true });
+  };
+
+  // Shutter capture
+  const handleCaptureShot = () => {
+    const dataUrl = captureFrameBase64(960, 0.85);
+    if (!dataUrl) return;
+
+    setShutterFlash(true);
+    window.setTimeout(() => setShutterFlash(false), 180);
+
+    const missionCompletedNow = Boolean(activeMission && missionChecks?.allReady);
+
+    const shot: CapturedShot = {
+      id: `shot-${Date.now()}`,
+      dataUrl,
+      createdAt: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
+      mode,
+      guide,
+      poseName: mode === 'portrait' && showArPose ? activePose.name : null,
+      aperture: displayAperture,
+      shutter: displayShutter,
+      iso: displayIso,
+      note: aiAnalysis?.quickAction || metrics?.liveCompositionTip || 'Тренировочный снимок',
+      aiSummary: aiAnalysis?.compositionAdvice,
+      missionId: missionCompletedNow && activeMission ? activeMission.id : undefined,
+    };
+
+    onSaveShot(shot);
+
+    if (missionCompletedNow && activeMission) {
+      onCompleteMission(activeMission.id);
+      setSavedToast(`Миссия выполнена: «${activeMission.title}»!`);
+      if (voiceEnabled) {
+        speakCoachCue(`Отличный кадр! Миссия ${activeMission.title} выполнена.`, { force: true });
+      }
+      try {
+        confetti({ particleCount: 65, spread: 60, origin: { y: 0.65 } });
+      } catch {
+        // ignore
+      }
+    } else {
+      setSavedToast('Снимок сохранён в галерею (доступен разбор «До / После»)');
+      if (voiceEnabled) {
+        speakCoachCue('Снимок сохранён.', { force: true });
+      }
+    }
+
+    window.setTimeout(() => setSavedToast(null), 3200);
+  };
+
   return (
     <div className="mx-auto w-full max-w-[1400px] px-4 py-5 sm:px-6 lg:px-8">
+      {/* Active Photo Mission Banner (only shown when user started a mission) */}
+      {activeMission && missionChecks && (
+        <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#F2B705]/45 bg-[#161510] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Target className="h-4 w-4 text-[#F2B705]" />
+              <span className="font-semibold text-[#F2B705]">Активная миссия</span>
+              <span aria-hidden="true" className="text-[#9A9AA6]">
+                ·
+              </span>
+              <span className="font-semibold text-[#F4F4F5]">{activeMission.title}</span>
+              {completedMissionIds.includes(activeMission.id) && (
+                <span className="text-[#10B981]">· Выполнена</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              {missionChecks.items.map((item) => (
+                <span
+                  key={item.label}
+                  className={`inline-flex items-center gap-1.5 ${
+                    item.ok ? 'text-[#10B981]' : 'text-[#9A9AA6]'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {item.label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-medium text-[#D4D4DC]">
+              {missionChecks.allReady ? 'Условия выполнены — жмите «Снять»!' : 'Выполните условия и нажмите «Снять»'}
+            </span>
+            <button
+              type="button"
+              onClick={onClearMission}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#9A9AA6] hover:bg-[#26262C] hover:text-[#F4F4F5]"
+              aria-label="Скрыть активную миссию"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top workspace toolbar: Source selector & Shooting Mode */}
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/* Input source segmented control */}
@@ -687,6 +864,18 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               </>
             )}
 
+            {/* Real-time Highlight / Shadow Zebra Hatching Overlay */}
+            <ZebraOverlay
+              enabled={showZebra}
+              sourceType={sourceType}
+              videoRef={videoRef}
+              imageRef={imageRef}
+              pan={pan}
+              zoom={zoom}
+              facingMode={facingMode}
+              brightnessMultiplier={manualBrightnessMultiplier}
+            />
+
             {/* Composition & Subject Placement Overlay */}
             <CompositionOverlay
               guide={guide}
@@ -737,10 +926,16 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                   )}
                 </div>
 
-                {/* Live Mini Luminance Histogram (16 real pixel bins) */}
+                {/* Live Mini Luminance Histogram & Zebra Readout */}
                 <div className="flex items-center gap-3">
+                  {showZebra && metrics && (
+                    <span className="font-telemetry text-[11px] text-[#F4F4F5]">
+                      <span className="text-[#FB7185]">▲{metrics.highlightClipPct}%</span>{' '}
+                      <span className="text-[#38BDF8]">▼{metrics.shadowClipPct}%</span>
+                    </span>
+                  )}
                   {metrics && (
-                    <div className="flex items-end gap-[2px] h-6 w-20 opacity-90" title="Живая гистограмма яркости">
+                    <div className="flex h-6 w-20 items-end gap-[2px] opacity-90" title="Живая гистограмма яркости">
                       {metrics.histogram.map((val, idx) => (
                         <div
                           key={idx}
@@ -751,7 +946,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                               idx >= 14 && metrics.highlightClipPct > 15
                                 ? '#E11D48'
                                 : idx <= 1 && metrics.shadowClipPct > 20
-                                  ? '#F2B705'
+                                  ? '#38BDF8'
                                   : 'rgba(244,244,245,0.75)',
                           }}
                         />
@@ -769,7 +964,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pt-10 pb-3.5">
               <div className="flex items-end justify-between gap-3">
                 <div className="max-w-xl">
-                  <div className="mb-1 flex items-center gap-2 text-xs text-[#D4D4DC]">
+                  <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-[#D4D4DC]">
                     <span className="font-medium text-[#F2B705]">
                       {aiAnalysis ? 'ИИ-режиссёр' : 'Подсказка в реальном времени'}
                     </span>
@@ -777,6 +972,18 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                     <span>
                       {metrics?.isAlignedToTarget ? 'Кадр выровнен' : effectiveTargetBox.label}
                     </span>
+                    {voiceEnabled && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#10B981]">Голос вкл.</span>
+                      </>
+                    )}
+                    {showZebra && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#FB7185]">Зебра пересветов</span>
+                      </>
+                    )}
                   </div>
                   <p className="text-sm font-medium leading-snug text-[#F4F4F5] sm:text-[15px]">
                     {liveQuickPrompt}
@@ -797,16 +1004,16 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
 
             {/* Saved Shot Confirmation Toast */}
             {savedToast && (
-              <div className="absolute top-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-[#10B981]/40 bg-[#0A0A0C]/90 px-4 py-2 text-xs font-medium text-[#F4F4F5] backdrop-blur-md">
-                <Check className="h-4 w-4 text-[#10B981]" />
-                {savedToast}
+              <div className="absolute top-14 left-1/2 z-20 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-xl border border-[#10B981]/40 bg-[#0A0A0C]/92 px-4 py-2 text-xs font-medium text-[#F4F4F5] backdrop-blur-md">
+                <Check className="h-4 w-4 shrink-0 text-[#10B981]" />
+                <span className="truncate">{savedToast}</span>
               </div>
             )}
           </div>
 
           {/* Primary Viewfinder Action Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#26262C] bg-[#141418] p-3.5">
-            {/* Guide & Overlay toggles */}
+            {/* Guide, Zebra, Voice & Overlay toggles */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 rounded-xl bg-[#0A0A0C] p-1">
                 {GUIDE_OPTIONS.map((opt) => (
@@ -847,7 +1054,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                 }`}
               >
                 <Focus className="h-3.5 w-3.5" />
-                Зона объекта
+                Зона
               </button>
 
               <button
@@ -862,6 +1069,36 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                 <Grid3X3 className="h-3.5 w-3.5" />
                 Горизонт
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowZebra((v) => !v)}
+                title="Подсветка пересветов (красный) и провалов теней (синий)"
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  showZebra
+                    ? 'border-[#FB7185]/60 bg-[#FB7185]/15 text-[#FB7185]'
+                    : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
+                }`}
+              >
+                <Contrast className="h-3.5 w-3.5" />
+                Зебра
+              </button>
+
+              {speechAvailable && (
+                <button
+                  type="button"
+                  onClick={handleToggleVoice}
+                  title="Озвучивать подсказки голосом, не отрываясь от модели"
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    voiceEnabled
+                      ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]'
+                      : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
+                  }`}
+                >
+                  {voiceEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+                  Голос
+                </button>
+              )}
 
               <button
                 type="button"
@@ -913,7 +1150,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Interactive Scene Picker & Reframing Controls (when practicing with scenes or upload) */}
+          {/* Interactive Scene Picker & Reframing Controls */}
           {sourceType !== 'camera' && (
             <div className="rounded-2xl border border-[#26262C] bg-[#141418] p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -922,7 +1159,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                     {sourceType === 'scene' ? 'Интерактивные учебные сцены' : 'Практика кадрирования'}
                   </h3>
                   <p className="text-xs text-[#9A9AA6]">
-                    Сдвигайте кадр и меняйте зум — подсказки и гистограмма пересчитываются в реальном времени
+                    Сдвигайте кадр и меняйте зум — подсказки, гистограмма и зебра пересчитываются в реальном времени
                   </p>
                 </div>
 
@@ -1010,7 +1247,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
 
         {/* RIGHT COLUMN: Live Photography Coach & Camera Recommendations */}
         <aside className="space-y-4 lg:col-span-4">
-          {/* Card 1: Recommended Exposure Settings (Aperture, Shutter, ISO) */}
+          {/* Card 1: Recommended Exposure Settings */}
           <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-5">
             <div className="mb-3.5 flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-[#F4F4F5]">Оптимальные настройки</h2>
@@ -1043,7 +1280,6 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Optional interactive manual practice sliders */}
             {practiceManual && (
               <div className="space-y-3 border-b border-[#26262C] py-4">
                 <div>
@@ -1126,7 +1362,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             {!isOnline && (
               <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#2E2E36] bg-[#0D0D11] px-3 py-2 text-xs text-[#D4D4DC]">
                 <WifiOff className="h-4 w-4 shrink-0 text-[#F2B705]" />
-                <span>Офлайн-режим: работает мгновенный локальный анализ света и сетки.</span>
+                <span>Офлайн-режим: работает локальный анализ света, зебра, голос и сетка.</span>
               </div>
             )}
 
@@ -1137,7 +1373,6 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             )}
 
             <div className="space-y-3.5">
-              {/* Lighting evaluation */}
               <div>
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1.5 font-medium text-[#F4F4F5]">
@@ -1163,7 +1398,6 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
 
               <div className="h-px bg-[#26262C]" />
 
-              {/* Composition evaluation */}
               <div>
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1.5 font-medium text-[#F4F4F5]">
@@ -1182,7 +1416,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             </div>
           </section>
 
-          {/* Card 3: Portrait & AR Pose Coaching (visible in Portrait mode or when AI detects a person) */}
+          {/* Card 3: Portrait & AR Pose Coaching */}
           {isPortraitContext && (
             <section className="rounded-2xl border border-[#F2B705]/35 bg-[#141418] p-5">
               <div className="mb-3 flex items-center justify-between gap-2">
@@ -1190,17 +1424,30 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                   <Layers className="h-4 w-4 text-[#F2B705]" />
                   <h2 className="text-base font-semibold text-[#F4F4F5]">Портрет и AR-поза</h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={onJumpToPortraitLibrary}
-                  className="text-xs font-medium text-[#F2B705] hover:underline"
-                >
-                  Все схемы →
-                </button>
+                <div className="flex items-center gap-2">
+                  {speechAvailable && (
+                    <button
+                      type="button"
+                      onClick={handleSpeakModelDirection}
+                      title="Озвучить подсказку позы и эмоции вслух для модели"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#26262C] bg-[#0D0D11] px-2 text-xs text-[#D4D4DC] hover:border-[#F2B705]/50 hover:text-[#F2B705]"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Модели
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onJumpToPortraitLibrary}
+                    className="text-xs font-medium text-[#F2B705] hover:underline"
+                  >
+                    Все 9 поз →
+                  </button>
+                </div>
               </div>
 
-              {/* Compact AR Pose selector */}
-              <div className="mb-4 grid grid-cols-2 gap-1.5">
+              {/* Scrollable / Compact AR Pose selector (all 9 poses) */}
+              <div className="mb-4 grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
                 {PORTRAIT_POSES.map((pose) => {
                   const active = pose.id === activePose.id && showArPose;
                   return (
@@ -1286,7 +1533,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* Structured Portrait Recommendations: Angle, Face Lighting, Pose, Expression */}
+              {/* Structured Portrait Recommendations */}
               <dl className="space-y-3 text-[13px]">
                 <div>
                   <dt className="text-xs font-semibold text-[#F2B705]">Ракурс лица</dt>

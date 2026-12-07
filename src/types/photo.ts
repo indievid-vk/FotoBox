@@ -6,6 +6,8 @@ export type SourceType = 'camera' | 'scene' | 'upload';
 
 export type AppTab = 'viewfinder' | 'portrait' | 'lessons' | 'gallery';
 
+export type PoseCategory = 'all' | 'solo' | 'couple' | 'fullbody' | 'kids';
+
 export interface SubjectTargetBox {
   x: number; // 0-100 center X
   y: number; // 0-100 center Y
@@ -18,7 +20,9 @@ export interface PoseTemplate {
   id: string;
   name: string;
   subtitle: string;
+  category: Exclude<PoseCategory, 'all'>;
   framing: string;
+  referenceImageUrl: string;
   lightDirection: 'left-45' | 'right-45' | 'front-high' | 'back-rim' | 'side-window';
   lightLabel: string;
   angleTip: string;
@@ -42,7 +46,7 @@ export interface TrainingScene {
   mode: ShootingMode;
   recommendedGuide: GuideType;
   recommendedPoseId: string | null;
-  subjectAnchor: { x: number; y: number }; // natural subject center in image %
+  subjectAnchor: { x: number; y: number };
   lightingSummary: string;
 }
 
@@ -95,6 +99,38 @@ export interface AiFrameAnalysis {
   timestamp: number;
 }
 
+export interface CropRect {
+  x: number; // 0-100 left %
+  y: number; // 0-100 top %
+  width: number; // 20-100 width %
+  height: number; // 20-100 height %
+}
+
+export interface ShotCritique {
+  recommendedCrop: CropRect;
+  cropReason: string;
+  distractions: string[];
+  improvements: string[];
+  strengths: string[];
+  source: 'ai' | 'local';
+}
+
+export interface PhotoMission {
+  id: string;
+  title: string;
+  subtitle: string;
+  difficulty: 'Базовый' | 'Средний' | 'Продвинутый';
+  mode: ShootingMode;
+  recommendedGuide: GuideType;
+  recommendedPoseId: string | null;
+  recommendedSceneId?: string;
+  requireLevelHorizon?: boolean;
+  requireAlignedSubject?: boolean;
+  requireOptimalLight?: boolean;
+  requireAiCheck?: boolean;
+  checklistLabel: string;
+}
+
 export interface CapturedShot {
   id: string;
   dataUrl: string;
@@ -107,4 +143,6 @@ export interface CapturedShot {
   iso: string;
   note: string;
   aiSummary?: string;
+  missionId?: string;
+  critique?: ShotCritique;
 }

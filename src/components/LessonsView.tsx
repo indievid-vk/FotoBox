@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Aperture, Gauge, SunMedium } from 'lucide-react';
-import { QUICK_COMPOSITION_RULES, TRAINING_SCENES } from '../data/presets';
+import { Aperture, Award, CheckCircle2, Gauge, Play, SunMedium } from 'lucide-react';
+import { PHOTO_MISSIONS, QUICK_COMPOSITION_RULES, SHOOTING_MODE_META, TRAINING_SCENES } from '../data/presets';
+import type { PhotoMission } from '../types/photo';
+
+interface LessonsViewProps {
+  completedMissionIds: string[];
+  activeMissionId: string | null;
+  onStartMission: (mission: PhotoMission) => void;
+}
 
 const APERTURE_VALUES = [
   { label: 'f/1.4', blurPx: 9, ev: 2.0, note: 'Максимальное размытие фона (боке), очень тонкая зона резкости' },
@@ -25,20 +32,20 @@ const ISO_VALUES = [
   { label: 'ISO 6400', grainOpacity: 0.28, ev: 3.0, note: 'Экстремально тёмные сцены: заметен цветовой шум' },
 ];
 
-export const LessonsView: React.FC = () => {
-  const [apIdx, setApIdx] = useState(1); // f/2.0
-  const [shIdx, setShIdx] = useState(1); // 1/250
-  const [isoIdx, setIsoIdx] = useState(0); // ISO 100
+export const LessonsView: React.FC<LessonsViewProps> = ({
+  completedMissionIds,
+  activeMissionId,
+  onStartMission,
+}) => {
+  const [apIdx, setApIdx] = useState(1);
+  const [shIdx, setShIdx] = useState(1);
+  const [isoIdx, setIsoIdx] = useState(0);
 
   const ap = APERTURE_VALUES[apIdx];
   const sh = SHUTTER_VALUES[shIdx];
   const iso = ISO_VALUES[isoIdx];
 
-  const totalEv = useMemo(() => {
-    // Baseline balanced scene around 0.0 EV
-    return Number((ap.ev + sh.ev + iso.ev).toFixed(1));
-  }, [ap.ev, sh.ev, iso.ev]);
-
+  const totalEv = useMemo(() => Number((ap.ev + sh.ev + iso.ev).toFixed(1)), [ap.ev, sh.ev, iso.ev]);
   const brightnessScale = Math.max(0.35, Math.min(2.1, 1 + totalEv * 0.24));
 
   const evDiagnosis =
@@ -48,27 +55,129 @@ export const LessonsView: React.FC = () => {
         ? { label: 'Пересвет (+EV): закройте диафрагму или укоротите выдержку', color: 'text-[#FB7185]' }
         : { label: 'Недосвет (−EV): откройте диафрагму, удлините выдержку или поднимите ISO', color: 'text-[#F2B705]' };
 
+  const completedCount = PHOTO_MISSIONS.filter((m) => completedMissionIds.includes(m.id)).length;
+  const progressPct = Math.round((completedCount / PHOTO_MISSIONS.length) * 100);
+  const skillRank =
+    completedCount >= 6
+      ? 'Мастер кадра'
+      : completedCount >= 3
+        ? 'Уверенный практик'
+        : completedCount >= 1
+          ? 'Начинающий фотограф'
+          : 'Первый шаг';
+
   return (
     <div className="mx-auto w-full max-w-[1320px] space-y-12 px-4 py-8 sm:px-6 lg:px-8">
       {/* Header */}
       <div className="max-w-2xl">
-        <p className="text-sm font-medium text-[#F2B705]">Интерактивная база знаний</p>
+        <p className="text-sm font-medium text-[#F2B705]">Обучение на практике</p>
         <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-[#F4F4F5] [text-wrap:balance] sm:text-4xl">
-          Треугольник экспозиции и законы кадра
+          Фото-миссии, экспозиция и законы кадра
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-[#9A9AA6]">
-          Покрутите три главных параметра камеры ниже и мгновенно посмотрите, как они влияют на яркость,
-          размытие фона, резкость движения и шум. Работает полностью офлайн.
+          Проходите короткие задания прямо в видоискателе, закрепляйте треугольник экспозиции и сохраняйте
+          прогресс локально на устройстве — полностью офлайн.
         </p>
       </div>
 
-      {/* Interactive Exposure Triangle Simulator */}
+      {/* SECTION 1: Practical Photo Missions & Local Skill Progress Tracker */}
+      <section aria-labelledby="missions-heading" className="rounded-2xl border border-[#26262C] bg-[#141418] p-6 sm:p-8">
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-medium text-[#F2B705]">
+              <Award className="h-4 w-4" />
+              <span>Уровень: {skillRank}</span>
+            </div>
+            <h2 id="missions-heading" className="mt-1 text-2xl font-semibold text-[#F4F4F5]">
+              Практические фото-миссии
+            </h2>
+            <p className="mt-1 text-sm text-[#9A9AA6]">
+              Выберите задание — видоискатель сам включит нужный режим и сетку, а при нажатии «Снять» проверит результат.
+            </p>
+          </div>
+
+          <div className="w-full sm:w-56">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[#9A9AA6]">Прогресс</span>
+              <span className="font-telemetry font-semibold text-[#F4F4F5]">
+                {completedCount} / {PHOTO_MISSIONS.length} ({progressPct}%)
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#26262C]">
+              <div
+                className="h-full rounded-full bg-[#F2B705] transition-all duration-300"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {PHOTO_MISSIONS.map((mission) => {
+            const done = completedMissionIds.includes(mission.id);
+            const active = activeMissionId === mission.id;
+
+            return (
+              <article
+                key={mission.id}
+                className={`flex flex-col justify-between rounded-2xl border p-5 transition ${
+                  done
+                    ? 'border-[#10B981]/45 bg-[#0F1513]'
+                    : active
+                      ? 'border-[#F2B705]/70 bg-[#171611]'
+                      : 'border-[#26262C] bg-[#0D0D11]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#9A9AA6]">
+                      {SHOOTING_MODE_META[mission.mode].label} · {mission.difficulty}
+                    </span>
+                    {done && (
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#10B981]">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Выполнена
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="mt-2 text-base font-semibold text-[#F4F4F5]">{mission.title}</h3>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-[#D4D4DC]">{mission.subtitle}</p>
+                  <p className="mt-3 border-t border-[#26262C] pt-3 text-xs text-[#9A9AA6]">
+                    Условие: {mission.checklistLabel}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onStartMission(mission)}
+                  className={`mt-4 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold transition ${
+                    done
+                      ? 'border border-[#26262C] bg-[#141418] text-[#F4F4F5] hover:border-[#3A3A44]'
+                      : 'bg-[#F2B705] text-[#0A0A0C] hover:brightness-105'
+                  }`}
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {done ? 'Повторить миссию' : active ? 'Продолжить в видоискателе' : 'Начать миссию'}
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* SECTION 2: Interactive Exposure Triangle Simulator */}
       <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-6 sm:p-8">
+        <div className="mb-6 max-w-2xl">
+          <h2 className="text-2xl font-semibold text-[#F4F4F5]">Тренажёр треугольника экспозиции</h2>
+          <p className="mt-1 text-sm text-[#9A9AA6]">
+            Покрутите диафрагму, выдержку и ISO — картинка мгновенно покажет размытие фона, смаз движения и зерно.
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
-          {/* Live Visual Preview */}
           <div className="space-y-3 lg:col-span-6">
             <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#26262C] bg-[#0A0A0C]">
-              {/* Simulated blurred background layer */}
               <img
                 src={TRAINING_SCENES[1].imageUrl}
                 alt="Симуляция треугольника экспозиции"
@@ -79,7 +188,6 @@ export const LessonsView: React.FC = () => {
                 }}
               />
 
-              {/* Sharp foreground portrait focus zone (stays sharp unless shutter causes motion blur) */}
               <img
                 src={TRAINING_SCENES[1].imageUrl}
                 alt=""
@@ -93,7 +201,6 @@ export const LessonsView: React.FC = () => {
                 }}
               />
 
-              {/* ISO Noise Grain Overlay */}
               {iso.grainOpacity > 0 && (
                 <div
                   className="pointer-events-none absolute inset-0"
@@ -107,20 +214,16 @@ export const LessonsView: React.FC = () => {
                 />
               )}
 
-              {/* Bottom Telemetry Bar */}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pt-8 pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 font-telemetry text-xs text-[#F4F4F5]">
                   <span>
                     {ap.label} · {sh.label} · {iso.label}
                   </span>
-                  <span className={evDiagnosis.color}>
-                    EV {totalEv > 0 ? `+${totalEv}` : totalEv}
-                  </span>
+                  <span className={evDiagnosis.color}>EV {totalEv > 0 ? `+${totalEv}` : totalEv}</span>
                 </div>
               </div>
             </div>
 
-            {/* Exposure Meter Scale */}
             <div className="rounded-xl border border-[#26262C] bg-[#0D0D11] px-4 py-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#9A9AA6]">Экспонометр</span>
@@ -139,17 +242,13 @@ export const LessonsView: React.FC = () => {
                 <div className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-[#F4F4F5]/60" />
                 <div
                   className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#0A0A0C] bg-[#F2B705] transition-all duration-150"
-                  style={{
-                    left: `${Math.max(4, Math.min(96, 50 + (totalEv / 3) * 46))}%`,
-                  }}
+                  style={{ left: `${Math.max(4, Math.min(96, 50 + (totalEv / 3) * 46))}%` }}
                 />
               </div>
             </div>
           </div>
 
-          {/* Interactive Sliders */}
           <div className="space-y-6 lg:col-span-6">
-            {/* Aperture */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
@@ -171,7 +270,6 @@ export const LessonsView: React.FC = () => {
 
             <div className="h-px bg-[#26262C]" />
 
-            {/* Shutter */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
@@ -193,7 +291,6 @@ export const LessonsView: React.FC = () => {
 
             <div className="h-px bg-[#26262C]" />
 
-            {/* ISO */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
@@ -216,7 +313,7 @@ export const LessonsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Composition & Framing Cheat Sheet */}
+      {/* SECTION 3: Composition & Framing Cheat Sheet */}
       <section aria-labelledby="composition-guide-heading">
         <h2 id="composition-guide-heading" className="mb-5 text-2xl font-semibold text-[#F4F4F5]">
           4 правила сильного кадра

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Camera, Images, Info, UserRound } from 'lucide-react';
 import { AboutModal } from './components/AboutModal';
 import { BackToTopFab } from './components/BackToTopFab';
@@ -7,10 +7,12 @@ import { LessonsView } from './components/LessonsView';
 import { PortraitLibraryView } from './components/PortraitLibraryView';
 import { PWAInstallButton, PwaManager } from './components/PwaManager';
 import { ViewfinderWorkspace } from './components/ViewfinderWorkspace';
+import { PHOTO_MISSIONS } from './data/presets';
 import { useOnlineStatus } from './hooks/usePWAInstall';
-import type { AppTab, CapturedShot, ShootingMode } from './types/photo';
+import type { AppTab, CapturedShot, PhotoMission, ShootingMode, ShotCritique } from './types/photo';
 
 const SHOTS_STORAGE_KEY = 'kadrmaster_shots_v1';
+const MISSIONS_STORAGE_KEY = 'kadrmaster_missions_v1';
 
 const NAV_ITEMS: { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'viewfinder', label: 'Видоискатель', icon: Camera },
@@ -26,6 +28,7 @@ export default function App() {
   const [activePoseId, setActivePoseId] = useState<string>('window-profile');
   const [showArPose, setShowArPose] = useState<boolean>(true);
   const [aboutOpen, setAboutOpen] = useState<boolean>(false);
+  const [activeMissionId, setActiveMissionId] = useState<string | null>(null);
 
   const [shots, setShots] = useState<CapturedShot[]>(() => {
     try {
@@ -38,18 +41,41 @@ export default function App() {
     }
   });
 
+  const [completedMissionIds, setCompletedMissionIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(MISSIONS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
   useEffect(() => {
     try {
       localStorage.setItem(SHOTS_STORAGE_KEY, JSON.stringify(shots.slice(0, 24)));
     } catch {
-      // Storage quota full: trim oldest
       try {
         localStorage.setItem(SHOTS_STORAGE_KEY, JSON.stringify(shots.slice(0, 10)));
       } catch {
-        // ignore
+        // ignore storage limit
       }
     }
   }, [shots]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MISSIONS_STORAGE_KEY, JSON.stringify(completedMissionIds));
+    } catch {
+      // ignore storage error
+    }
+  }, [completedMissionIds]);
+
+  const activeMission = useMemo(
+    () => PHOTO_MISSIONS.find((m) => m.id === activeMissionId) ?? null,
+    [activeMissionId]
+  );
 
   const handleSaveShot = (shot: CapturedShot) => {
     setShots((prev) => [shot, ...prev]);
@@ -57,6 +83,27 @@ export default function App() {
 
   const handleDeleteShot = (id: string) => {
     setShots((prev) => prev.filter((s) => s.id !== id));
+  };
+
+  const handleUpdateShotCritique = (id: string, critique: ShotCritique) => {
+    setShots((prev) => prev.map((s) => (s.id === id ? { ...s, critique } : s)));
+  };
+
+  const handleCompleteMission = (missionId: string) => {
+    setCompletedMissionIds((prev) => (prev.includes(missionId) ? prev : [...prev, missionId]));
+  };
+
+  const handleStartMission = (mission: PhotoMission) => {
+    setActiveMissionId(mission.id);
+    setMode(mission.mode);
+    if (mission.recommendedPoseId) {
+      setActivePoseId(mission.recommendedPoseId);
+      setShowArPose(true);
+    } else {
+      setShowArPose(false);
+    }
+    setActiveTab('viewfinder');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleLaunchPoseInAr = (poseId: string) => {
@@ -136,6 +183,10 @@ export default function App() {
             onSaveShot={handleSaveShot}
             isOnline={isOnline}
             onJumpToPortraitLibrary={() => setActiveTab('portrait')}
+            activeMission={activeMission}
+            onClearMission={() => setActiveMissionId(null)}
+            onCompleteMission={handleCompleteMission}
+            completedMissionIds={completedMissionIds}
           />
         )}
 
@@ -143,18 +194,27 @@ export default function App() {
           <PortraitLibraryView activePoseId={activePoseId} onLaunchPoseInAr={handleLaunchPoseInAr} />
         )}
 
-        {activeTab === 'lessons' && <LessonsView />}
+        {activeTab === 'lessons' && (
+          <LessonsView
+            completedMissionIds={completedMissionIds}
+            activeMissionId={activeMissionId}
+            onStartMission={handleStartMission}
+          />
+        )}
 
         {activeTab === 'gallery' && (
           <GalleryView
             shots={shots}
+            isOnline={isOnline}
             onDeleteShot={handleDeleteShot}
+            onUpdateShotCritique={handleUpdateShotCritique}
+            onSaveUploadedShot={handleSaveShot}
             onGoToViewfinder={() => setActiveTab('viewfinder')}
           />
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar (Thumb-zone navigation, compact height) */}
+      {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Мобильная навигация"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#26262C] bg-[#0A0A0C]/95 backdrop-blur-md md:hidden pb-safe"
@@ -180,7 +240,6 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Modals, PWA Coordinator, Back-to-Top FAB */}
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <PwaManager />
       <BackToTopFab targetId="app-top" />

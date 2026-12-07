@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { ArrowRight, Camera, Sun } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Camera, FlipHorizontal2, Image as ImageIcon, Layers, Sun, UserRound } from 'lucide-react';
 import { PORTRAIT_LIGHTING_SCHEMES, PORTRAIT_POSES } from '../data/presets';
+import type { LightingScheme } from '../data/presets';
+import type { PoseCategory } from '../types/photo';
 import { ARPoseOverlay } from './ARPoseOverlay';
 
 interface PortraitLibraryViewProps {
@@ -8,18 +10,119 @@ interface PortraitLibraryViewProps {
   onLaunchPoseInAr: (poseId: string) => void;
 }
 
+const POSE_CATEGORIES: { id: PoseCategory; label: string }[] = [
+  { id: 'all', label: 'Все (9)' },
+  { id: 'solo', label: 'Портреты' },
+  { id: 'couple', label: 'Парные' },
+  { id: 'fullbody', label: 'Полный рост' },
+  { id: 'kids', label: 'Дети' },
+];
+
+const FacePhotoPreview: React.FC<{ scheme: LightingScheme; lightSide: 'left' | 'right' }> = ({
+  scheme,
+  lightSide,
+}) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [scheme.resultImageUrl]);
+
+  const shouldMirror = scheme.photoOriginSide !== 'center' && scheme.photoOriginSide !== lightSide;
+
+  return (
+    <div className="relative aspect-[3/4] w-full max-w-[230px] overflow-hidden rounded-xl border border-[#26262C] bg-[#141418]">
+      {!imgError ? (
+        <img
+          src={scheme.resultImageUrl}
+          alt={`Пример портрета: ${scheme.name}`}
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className={`h-full w-full object-cover transition-transform duration-200 ${
+            shouldMirror ? '-scale-x-100' : ''
+          }`}
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-[#1A1A22] to-[#0D0D11] p-4 text-center">
+          <UserRound className="mb-2 h-8 w-8 text-[#F2B705]" />
+          <span className="text-xs font-medium text-[#D4D4DC]">{scheme.name}</span>
+        </div>
+      )}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-3 pt-6 pb-2.5">
+        <div className="text-[11px] font-medium text-[#F4F4F5]">
+          {scheme.lightAngleDeg === 0
+            ? 'Свет сверху по центру'
+            : scheme.lightAngleDeg > 110
+              ? `Контровой ${lightSide === 'left' ? 'слева' : 'справа'}`
+              : `Свет ${lightSide === 'left' ? 'слева' : 'справа'} (${scheme.lightAngleDeg}°)`}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
   activePoseId,
   onLaunchPoseInAr,
 }) => {
+  const [poseCategory, setPoseCategory] = useState<PoseCategory>('all');
+  const [cardPreviewMode, setCardPreviewMode] = useState<Record<string, 'photo' | 'ar'>>({});
+  const [globalPreviewMode, setGlobalPreviewMode] = useState<'photo' | 'ar'>('photo');
   const [selectedSchemeId, setSelectedSchemeId] = useState(PORTRAIT_LIGHTING_SCHEMES[0].id);
+  const [lightSide, setLightSide] = useState<'left' | 'right'>('left');
+
+  const filteredPoses = useMemo(() => {
+    if (poseCategory === 'all') return PORTRAIT_POSES;
+    return PORTRAIT_POSES.filter((p) => p.category === poseCategory);
+  }, [poseCategory]);
+
   const selectedScheme =
     PORTRAIT_LIGHTING_SCHEMES.find((s) => s.id === selectedSchemeId) ?? PORTRAIT_LIGHTING_SCHEMES[0];
 
-  // Compute SVG coordinates for key light on top-down lighting diagram
-  const rad = ((selectedScheme.lightAngleDeg - 90) * Math.PI) / 180;
-  const lightX = 140 + Math.cos(rad) * 86;
-  const lightY = 128 + Math.sin(rad) * 86;
+  // Top-down studio coordinate math
+  const cx = 160;
+  const cy = 146;
+  const cameraY = 274;
+  const sideSign = lightSide === 'left' ? 1 : -1;
+  const absDeg = selectedScheme.lightAngleDeg;
+  const svgAngleDeg = 90 + sideSign * absDeg;
+  const rad = (svgAngleDeg * Math.PI) / 180;
+
+  const lightRadius = absDeg === 0 ? 64 : 94;
+  const lightX = cx + Math.cos(rad) * lightRadius;
+  const lightY = cy + Math.sin(rad) * lightRadius;
+
+  const beamSpread = 0.24;
+  const beamX1 = cx + Math.cos(rad + Math.PI - beamSpread) * 24;
+  const beamY1 = cy + Math.sin(rad + Math.PI - beamSpread) * 24;
+  const beamX2 = cx + Math.cos(rad + Math.PI + beamSpread) * 24;
+  const beamY2 = cy + Math.sin(rad + Math.PI + beamSpread) * 24;
+
+  const arcR = 46;
+  const arcStartX = cx;
+  const arcStartY = cy + arcR;
+  const arcEndX = cx + Math.cos(rad) * arcR;
+  const arcEndY = cy + Math.sin(rad) * arcR;
+  const sweepFlag = sideSign > 0 ? 1 : 0;
+  const largeArcFlag = absDeg > 180 ? 1 : 0;
+  const midRad = ((90 + (sideSign * absDeg) / 2) * Math.PI) / 180;
+  const angleLabelX = cx + Math.cos(midRad) * (arcR + 15);
+  const angleLabelY = cy + Math.sin(midRad) * (arcR + 15);
+
+  const headRotateDeg = sideSign * selectedScheme.modelTurnDeg;
+
+  const gradRad = ((svgAngleDeg - headRotateDeg) * Math.PI) / 180;
+  const gradX1 = 50 + Math.cos(gradRad) * 50;
+  const gradY1 = 50 + Math.sin(gradRad) * 50;
+  const gradX2 = 50 - Math.cos(gradRad) * 50;
+  const gradY2 = 50 - Math.sin(gradRad) * 50;
+
+  const isBacklight = absDeg > 110;
+
+  const handleGlobalPreviewSwitch = (nextMode: 'photo' | 'ar') => {
+    setGlobalPreviewMode(nextMode);
+    setCardPreviewMode({});
+  };
 
   return (
     <div className="mx-auto w-full max-w-[1320px] space-y-12 px-4 py-8 sm:px-6 lg:px-8">
@@ -30,23 +133,77 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
           AR-позы и схемы освещения лица
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-[#9A9AA6]">
-          Выберите позу — она сразу наложится полупрозрачным силуэтом поверх вашей камеры, чтобы подсказать
-          модели идеальное положение плеч, головы, взгляда и направление света.
+          Сравнивайте живой фото-референс с полупрозрачным AR-силуэтом и открывайте любую позу прямо поверх
+          камеры — для портретов, пар, съёмки в полный рост и детей.
         </p>
       </div>
 
-      {/* 6 AR Portrait Poses Grid */}
+      {/* 9 AR Portrait Poses Grid with Category Filters & Photo / AR Contour Switcher */}
       <section aria-labelledby="ar-poses-heading">
-        <div className="mb-5 flex items-baseline justify-between gap-4">
-          <h2 id="ar-poses-heading" className="text-xl font-semibold text-[#F4F4F5]">
-            Библиотека AR-силуэтов
-          </h2>
-          <span className="text-xs text-[#9A9AA6]">6 базовых поз для профессиональной съёмки</span>
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 id="ar-poses-heading" className="text-xl font-semibold text-[#F4F4F5]">
+              Библиотека AR-поз и фото-примеров
+            </h2>
+            <p className="mt-0.5 text-xs text-[#9A9AA6]">
+              Переключайте вид между живым примером и полупрозрачным AR-контуром
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Global Photo vs AR toggle */}
+            <div className="inline-flex rounded-xl border border-[#26262C] bg-[#141418] p-1">
+              <button
+                type="button"
+                onClick={() => handleGlobalPreviewSwitch('photo')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition ${
+                  globalPreviewMode === 'photo'
+                    ? 'bg-[#26262C] text-[#F2B705]'
+                    : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
+                }`}
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                Живой пример
+              </button>
+              <button
+                type="button"
+                onClick={() => handleGlobalPreviewSwitch('ar')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition ${
+                  globalPreviewMode === 'ar'
+                    ? 'bg-[#26262C] text-[#F2B705]'
+                    : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                AR-контур
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Category Filter Tabs */}
+        <div className="mb-5 flex flex-wrap gap-2">
+          {POSE_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setPoseCategory(cat.id)}
+              className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-medium whitespace-nowrap transition ${
+                poseCategory === cat.id
+                  ? 'border-[#F2B705] bg-[#F2B705] text-[#0A0A0C]'
+                  : 'border-[#26262C] bg-[#141418] text-[#D4D4DC] hover:border-[#3A3A44]'
+              }`}
+            >
+              {cat.label}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {PORTRAIT_POSES.map((pose) => {
+          {filteredPoses.map((pose) => {
             const isCurrent = pose.id === activePoseId;
+            const viewMode = cardPreviewMode[pose.id] ?? globalPreviewMode;
+
             return (
               <article
                 key={pose.id}
@@ -54,20 +211,57 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
                   isCurrent ? 'border-[#F2B705]/70' : 'border-[#26262C] hover:border-[#3A3A44]'
                 }`}
               >
-                {/* Blueprint AR Preview */}
+                {/* Interactive Live Example Photo / AR Blueprint Preview */}
                 <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-[#26262C] bg-[#0A0A0D]">
-                  <svg
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    className="absolute inset-0 h-full w-full opacity-25"
-                    aria-hidden="true"
-                  >
-                    <line x1="33.33" y1="0" x2="33.33" y2="100" stroke="#F4F4F5" strokeWidth="0.3" />
-                    <line x1="66.66" y1="0" x2="66.66" y2="100" stroke="#F4F4F5" strokeWidth="0.3" />
-                    <line x1="0" y1="33.33" x2="100" y2="33.33" stroke="#F4F4F5" strokeWidth="0.3" />
-                    <line x1="0" y1="66.66" x2="100" y2="66.66" stroke="#F4F4F5" strokeWidth="0.3" />
-                  </svg>
-                  <ARPoseOverlay poseId={pose.id} opacity={0.92} showCues={true} />
+                  {viewMode === 'photo' ? (
+                    <>
+                      <img
+                        src={pose.referenceImageUrl}
+                        alt={`Живой пример позы: ${pose.name}`}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                      {/* Subtle AR silhouette preview at 22% over photo for spatial clarity */}
+                      <ARPoseOverlay poseId={pose.id} opacity={0.22} showCues={false} />
+                    </>
+                  ) : (
+                    <>
+                      <svg
+                        viewBox="0 0 100 100"
+                        preserveAspectRatio="none"
+                        className="absolute inset-0 h-full w-full opacity-25"
+                        aria-hidden="true"
+                      >
+                        <line x1="33.33" y1="0" x2="33.33" y2="100" stroke="#F4F4F5" strokeWidth="0.3" />
+                        <line x1="66.66" y1="0" x2="66.66" y2="100" stroke="#F4F4F5" strokeWidth="0.3" />
+                        <line x1="0" y1="33.33" x2="100" y2="33.33" stroke="#F4F4F5" strokeWidth="0.3" />
+                        <line x1="0" y1="66.66" x2="100" y2="66.66" stroke="#F4F4F5" strokeWidth="0.3" />
+                      </svg>
+                      <ARPoseOverlay poseId={pose.id} opacity={0.92} showCues={true} />
+                    </>
+                  )}
+
+                  {/* Per-card quick toggle */}
+                  <div className="absolute top-2.5 right-2.5 inline-flex rounded-lg border border-white/15 bg-[#0A0A0C]/80 p-0.5 backdrop-blur-md">
+                    <button
+                      type="button"
+                      onClick={() => setCardPreviewMode((prev) => ({ ...prev, [pose.id]: 'photo' }))}
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                        viewMode === 'photo' ? 'bg-[#F2B705] text-[#0A0A0C]' : 'text-[#D4D4DC] hover:text-white'
+                      }`}
+                    >
+                      Фото
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCardPreviewMode((prev) => ({ ...prev, [pose.id]: 'ar' }))}
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                        viewMode === 'ar' ? 'bg-[#F2B705] text-[#0A0A0C]' : 'text-[#D4D4DC] hover:text-white'
+                      }`}
+                    >
+                      AR
+                    </button>
+                  </div>
                 </div>
 
                 {/* Details */}
@@ -111,19 +305,32 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
         </div>
       </section>
 
-      {/* Interactive Top-Down Portrait Lighting Schemes Studio */}
+      {/* Interactive Top-Down + Real Portrait Lighting Schemes Studio */}
       <section
         aria-labelledby="lighting-schemes-heading"
         className="rounded-2xl border border-[#26262C] bg-[#141418] p-6 sm:p-8"
       >
-        <div className="mb-6 max-w-2xl">
-          <h2 id="lighting-schemes-heading" className="text-2xl font-semibold text-[#F4F4F5]">
-            Интерактивные схемы освещения лица
-          </h2>
-          <p className="mt-1.5 text-sm text-[#9A9AA6]">
-            Выберите классическую схему света, чтобы увидеть правильное расположение источника света (окна или
-            солнца) относительно модели и камеры.
-          </p>
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-2xl">
+            <h2 id="lighting-schemes-heading" className="text-2xl font-semibold text-[#F4F4F5]">
+              Интерактивные схемы освещения лица
+            </h2>
+            <p className="mt-1.5 text-sm text-[#9A9AA6]">
+              Слева показана расстановка <strong className="text-[#F4F4F5]">вид сверху</strong> (где стоите вы с
+              камерой, куда смотрит модель и откуда падает свет), а рядом — реальный пример результата на лице.
+            </p>
+          </div>
+
+          {absDeg !== 0 && (
+            <button
+              type="button"
+              onClick={() => setLightSide((s) => (s === 'left' ? 'right' : 'left'))}
+              className="inline-flex min-h-[40px] items-center gap-2 self-start rounded-xl border border-[#26262C] bg-[#0D0D11] px-3.5 text-xs font-medium text-[#D4D4DC] whitespace-nowrap shrink-0 transition hover:border-[#3A3A44] hover:text-[#F4F4F5]"
+            >
+              <FlipHorizontal2 className="h-3.5 w-3.5 text-[#F2B705]" />
+              Свет {lightSide === 'left' ? 'слева' : 'справа'}
+            </button>
+          )}
         </div>
 
         {/* Scheme Selector Tabs */}
@@ -144,76 +351,243 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
           ))}
         </div>
 
-        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-          {/* Top-down Lighting Diagram SVG */}
-          <div className="flex items-center justify-center rounded-2xl border border-[#26262C] bg-[#0A0A0C] p-6 lg:col-span-5">
-            <svg viewBox="0 0 280 280" className="h-64 w-64 max-w-full" role="img" aria-label={selectedScheme.name}>
-              {/* Background studio radial rings */}
-              <circle cx="140" cy="128" r="86" stroke="#26262C" strokeDasharray="4 4" fill="none" />
-              <circle cx="140" cy="128" r="48" stroke="#1E1E24" fill="none" />
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+          {/* LEFT: Accurate Top-Down Floorplan + Real Portrait Photo Preview */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 lg:col-span-7">
+            <div className="flex flex-col rounded-2xl border border-[#26262C] bg-[#0A0A0C] p-4 sm:col-span-7">
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#F4F4F5]">План расстановки (вид сверху)</span>
+                <span className="font-telemetry text-[#F2B705]">
+                  {absDeg === 0 ? '0° по оси' : `${absDeg}° от камеры`}
+                </span>
+              </div>
 
-              {/* Light ray cone toward model */}
-              <line
-                x1={lightX}
-                y1={lightY}
-                x2="140"
-                y2="128"
-                stroke="#F2B705"
-                strokeWidth="2"
-                strokeDasharray="5 4"
-              />
+              <svg
+                viewBox="0 0 320 315"
+                className="mx-auto h-auto w-full max-w-[310px]"
+                role="img"
+                aria-label={`Схема вида сверху: ${selectedScheme.name}`}
+              >
+                <defs>
+                  <linearGradient id="headLightGrad" x1={`${gradX1}%`} y1={`${gradY1}%`} x2={`${gradX2}%`} y2={`${gradY2}%`}>
+                    <stop offset="0%" stopColor="#FDE68A" />
+                    <stop offset="52%" stopColor="#8A7664" />
+                    <stop offset="100%" stopColor="#1D1D24" />
+                  </linearGradient>
+                  <linearGradient id="lightBeamGrad" x1={lightX} y1={lightY} x2={cx} y2={cy} gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#F2B705" stopOpacity="0.34" />
+                    <stop offset="100%" stopColor="#F2B705" stopOpacity="0.03" />
+                  </linearGradient>
+                  <linearGradient id="camFovGrad" x1={cx} y1={cameraY - 12} x2={cx} y2={cy} gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#F4F4F5" stopOpacity="0.14" />
+                    <stop offset="100%" stopColor="#F4F4F5" stopOpacity="0.02" />
+                  </linearGradient>
+                </defs>
 
-              {/* Key light source icon */}
-              <g transform={`translate(${lightX}, ${lightY})`}>
-                <circle r="15" fill="#F2B705" fillOpacity="0.18" stroke="#F2B705" strokeWidth="2" />
-                <circle r="5" fill="#F2B705" />
-              </g>
+                <circle cx={cx} cy={cy} r="94" stroke="#22222A" strokeDasharray="4 4" fill="none" />
+                <circle cx={cx} cy={cy} r="46" stroke="#1A1A21" fill="none" />
 
-              {/* Model head top-down (facing down toward camera) */}
-              <g transform="translate(140, 128)">
-                {/* Shoulders */}
-                <ellipse cx="0" cy="-2" rx="30" ry="13" fill="#1C1C22" stroke="#52525E" strokeWidth="1.5" />
-                {/* Nose pointing toward camera */}
-                <polygon points="-4,16 4,16 0,24" fill="#D4D4DC" />
-                {/* Head */}
-                <circle cx="0" cy="0" r="16" fill="#272730" stroke="#F4F4F5" strokeWidth="2" />
+                <line x1="70" y1="22" x2="250" y2="22" stroke="#2A2A34" strokeWidth="2" strokeLinecap="round" />
+                <text x={cx} y="15" textAnchor="middle" fill="#71717E" fontSize="10" fontFamily="Manrope, sans-serif">
+                  Фон (позади модели)
+                </text>
+
+                <polygon
+                  points={`${cx},${cameraY - 14} ${cx - 54},${cy + 6} ${cx + 54},${cy + 6}`}
+                  fill="url(#camFovGrad)"
+                />
+                <line
+                  x1={cx}
+                  y1={cameraY - 18}
+                  x2={cx}
+                  y2={cy + 26}
+                  stroke="#9A9AA6"
+                  strokeOpacity="0.45"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 3"
+                />
+
+                {absDeg > 0 && (
+                  <>
+                    <path
+                      d={`M ${arcStartX} ${arcStartY} A ${arcR} ${arcR} 0 ${largeArcFlag} ${sweepFlag} ${arcEndX} ${arcEndY}`}
+                      fill="none"
+                      stroke="#F2B705"
+                      strokeOpacity="0.65"
+                      strokeWidth="1.4"
+                    />
+                    <text
+                      x={angleLabelX}
+                      y={angleLabelY}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#F2B705"
+                      fontSize="10.5"
+                      fontWeight="600"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {absDeg}°
+                    </text>
+                  </>
+                )}
+
+                <polygon
+                  points={`${lightX},${lightY} ${beamX1},${beamY1} ${beamX2},${beamY2}`}
+                  fill="url(#lightBeamGrad)"
+                />
+                <line
+                  x1={lightX}
+                  y1={lightY}
+                  x2={cx}
+                  y2={cy}
+                  stroke="#F2B705"
+                  strokeWidth="1.8"
+                  strokeDasharray="5 4"
+                />
+
+                {isBacklight && (
+                  <g>
+                    <path
+                      d="M118 228 Q160 218 202 228"
+                      fill="none"
+                      stroke="#9A9AA6"
+                      strokeOpacity="0.55"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                    />
+                    <text
+                      x={cx}
+                      y="240"
+                      textAnchor="middle"
+                      fill="#9A9AA6"
+                      fontSize="9.5"
+                      fontFamily="Manrope, sans-serif"
+                    >
+                      Мягкий свет неба / отражатель
+                    </text>
+                  </g>
+                )}
+
+                <g transform={`translate(${lightX}, ${lightY})`}>
+                  {selectedScheme.sourceKind === 'window' ? (
+                    <g transform={`rotate(${svgAngleDeg - 90})`}>
+                      <rect
+                        x="-26"
+                        y="-7"
+                        width="52"
+                        height="14"
+                        rx="4"
+                        fill="#F2B705"
+                        fillOpacity="0.22"
+                        stroke="#F2B705"
+                        strokeWidth="2"
+                      />
+                      <line x1="-8" y1="-7" x2="-8" y2="7" stroke="#F2B705" strokeWidth="1.4" />
+                      <line x1="8" y1="-7" x2="8" y2="7" stroke="#F2B705" strokeWidth="1.4" />
+                    </g>
+                  ) : (
+                    <>
+                      <circle r="16" fill="#F2B705" fillOpacity="0.18" stroke="#F2B705" strokeWidth="2" />
+                      <circle r="5.5" fill="#F2B705" />
+                    </>
+                  )}
+                </g>
+
                 <text
-                  x="0"
-                  y="-24"
+                  x={Math.max(54, Math.min(266, lightX))}
+                  y={lightY < cy ? lightY - 22 : lightY + 28}
                   textAnchor="middle"
-                  fill="#9A9AA6"
-                  fontSize="11"
+                  fill="#F2B705"
+                  fontSize="10.5"
+                  fontWeight="600"
                   fontFamily="Manrope, sans-serif"
                 >
-                  Модель
+                  {selectedScheme.sourceLabel}
                 </text>
-              </g>
 
-              {/* Camera at bottom */}
-              <g transform="translate(140, 240)">
-                <line x1="0" y1="-14" x2="0" y2="-82" stroke="#9A9AA6" strokeOpacity="0.4" strokeDasharray="3 3" />
-                <rect x="-18" y="-12" width="36" height="22" rx="5" fill="#18181D" stroke="#F4F4F5" strokeWidth="1.8" />
-                <circle cx="0" cy="-1" r="6" fill="#0A0A0C" stroke="#F2B705" strokeWidth="1.5" />
+                <g transform={`translate(${cx}, ${cy}) rotate(${headRotateDeg})`}>
+                  <ellipse cx="0" cy="-3" rx="34" ry="13" fill="#1B1B22" stroke="#52525E" strokeWidth="1.6" />
+                  <circle cx="-17" cy="1" r="3.5" fill="#7A6858" />
+                  <circle cx="17" cy="1" r="3.5" fill="#7A6858" />
+                  <polygon points="-4.5,15 4.5,15 0,24" fill="#F4F4F5" />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="17"
+                    fill="url(#headLightGrad)"
+                    stroke="#F4F4F5"
+                    strokeWidth="1.8"
+                  />
+                  <path
+                    d="M-15 -5 A 16 16 0 0 1 15 -5 C8 -10 -8 -10 -15 -5 Z"
+                    fill="#141418"
+                    fillOpacity="0.72"
+                  />
+                  <line x1="0" y1="26" x2="0" y2="35" stroke="#F4F4F5" strokeOpacity="0.65" strokeWidth="1.4" />
+                  <path d="M-3 32 L0 36 L3 32" fill="none" stroke="#F4F4F5" strokeOpacity="0.65" strokeWidth="1.4" />
+                </g>
                 <text
-                  x="0"
-                  y="24"
+                  x={cx}
+                  y={cy - 24}
                   textAnchor="middle"
                   fill="#F4F4F5"
                   fontSize="11"
                   fontWeight="600"
                   fontFamily="Manrope, sans-serif"
                 >
-                  Камера (Вы)
+                  Модель (лицом к камере)
                 </text>
-              </g>
-            </svg>
+
+                <g transform={`translate(${cx}, ${cameraY})`}>
+                  <rect x="-8" y="-19" width="16" height="8" rx="2" fill="#26262F" stroke="#F2B705" strokeWidth="1.4" />
+                  <rect x="-22" y="-12" width="44" height="22" rx="5" fill="#18181F" stroke="#F4F4F5" strokeWidth="1.8" />
+                  <rect x="-7" y="-2" width="14" height="7" rx="2" fill="#2E2E38" />
+                  <text
+                    x="0"
+                    y="26"
+                    textAnchor="middle"
+                    fill="#F4F4F5"
+                    fontSize="11"
+                    fontWeight="600"
+                    fontFamily="Manrope, sans-serif"
+                  >
+                    Камера (Вы)
+                  </text>
+                </g>
+              </svg>
+
+              <div className="mt-2 border-t border-[#26262C] pt-2.5 text-center text-xs text-[#9A9AA6]">
+                Высота источника: <span className="font-medium text-[#F4F4F5]">{selectedScheme.lightHeightLabel}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center justify-between rounded-2xl border border-[#26262C] bg-[#0A0A0C] p-4 sm:col-span-5">
+              <div className="w-full text-center">
+                <div className="text-xs font-semibold text-[#F4F4F5]">Результат на лице</div>
+                <div className="mt-0.5 text-[11px] text-[#9A9AA6]">Как увидит камера</div>
+              </div>
+
+              <div className="my-3 flex w-full items-center justify-center">
+                <FacePhotoPreview scheme={selectedScheme} lightSide={lightSide} />
+              </div>
+
+              <p className="w-full border-t border-[#26262C] pt-2.5 text-center text-xs leading-relaxed text-[#D4D4DC]">
+                {selectedScheme.shadowSummary}
+              </p>
+            </div>
           </div>
 
-          {/* Lighting Scheme Playbook */}
-          <div className="space-y-4 lg:col-span-7">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#F2B705]">
-              <Sun className="h-4 w-4" />
-              <span>Угол источника: {selectedScheme.lightAngleDeg}° от оси камеры</span>
+          {/* RIGHT: Lighting Scheme Playbook */}
+          <div className="space-y-4 lg:col-span-5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#F2B705]">
+              <Sun className="h-4 w-4 shrink-0" />
+              <span>
+                {absDeg === 0
+                  ? 'Свет строго по оси камеры (0°)'
+                  : isBacklight
+                    ? `Контровой свет позади модели (${absDeg}°)`
+                    : `Угол ${absDeg}° ${lightSide === 'left' ? 'слева' : 'справа'} от камеры`}
+              </span>
             </div>
             <h3 className="font-editorial text-2xl font-medium text-[#F4F4F5]">{selectedScheme.name}</h3>
             <p className="text-sm text-[#9A9AA6]">{selectedScheme.subtitle}</p>
