@@ -411,6 +411,13 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
         }),
       });
 
+      if (res.status === 404) {
+        setAiError(
+          'ИИ-разбор кадра доступен в полной версии с сервером. Сейчас работают офлайн-подсказки: свет, композиция и AR-позы.'
+        );
+        return;
+      }
+
       const payload = await res.json();
       if (!res.ok) {
         setAiError(payload?.error || 'Не удалось выполнить ИИ-анализ кадра.');

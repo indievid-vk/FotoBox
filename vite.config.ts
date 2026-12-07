@@ -7,6 +7,8 @@ import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages project site lives in a subfolder; Vite must emit relative-safe URLs.
+    base: process.env.VITE_BASE_PATH || '/',
     plugins: [
       react(),
       tailwindcss(),
@@ -23,7 +25,7 @@ export default defineConfig(() => {
           'version.json',
         ],
         manifest: {
-          id: '/',
+          id: './',
           name: 'КадрМастер — Фото-тренер',
           short_name: 'КадрМастер',
           description:
@@ -32,30 +34,30 @@ export default defineConfig(() => {
           background_color: '#0A0A0C',
           display: 'standalone',
           orientation: 'portrait-primary',
-          start_url: '/',
-          scope: '/',
+          start_url: './',
+          scope: './',
           lang: 'ru',
           icons: [
             {
-              src: '/icon_192.png',
+              src: './icon_192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icon_256.png',
+              src: './icon_256.png',
               sizes: '256x256',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icon_512.png',
+              src: './icon_512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icon_maskable_512.png',
+              src: './icon_maskable_512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

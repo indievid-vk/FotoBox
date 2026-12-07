@@ -168,6 +168,13 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         }),
       });
 
+      if (res.status === 404) {
+        setCritiqueError(
+          'ИИ-разбор снимка доступен в полной версии с сервером. Съёмка, галерея и офлайн-подсказки работают.'
+        );
+        return;
+      }
+
       const payload = await res.json();
       if (!res.ok) {
         setCritiqueError(payload?.error || 'Не удалось выполнить ИИ-разбор снимка.');
