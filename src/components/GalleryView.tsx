@@ -28,9 +28,12 @@ type CompareMode = 'before' | 'frame' | 'after';
 
 function buildLocalOpticalCritique(imgEl: HTMLImageElement, shot: CapturedShot): ShotCritique {
   const target = { x: 50, y: 40, width: 40, height: 48, label: 'Центр' };
-  const metrics = analyzeSourcePixels(imgEl, shot.mode, shot.guide, target);
+  const metrics = analyzeSourcePixels(imgEl, shot.mode, shot.guide, target, { horizonDeg: 0 });
 
-  // Compute balanced crop framing centered gently around visual center of mass
+  const noClearSubject =
+    metrics?.subjectPresence === 'none' || metrics?.subjectPresence === 'empty-zone';
+
+  // Compute balanced crop framing centered gently around strongest focal cluster
   const cx = metrics ? metrics.balanceX : 50;
   const cy = metrics ? metrics.balanceY : 45;
   const cropW = 78;
@@ -39,6 +42,9 @@ function buildLocalOpticalCritique(imgEl: HTMLImageElement, shot: CapturedShot):
   const y = Math.max(2, Math.min(100 - cropH - 2, Math.round(cy - cropH * 0.42)));
 
   const distractions: string[] = [];
+  if (noClearSubject) {
+    distractions.push('В центре кадра не обнаружен выраженный главный объект — основные детали находятся на фоне или по краям.');
+  }
   if (metrics && metrics.highlightClipPct > 12) {
     distractions.push(`Яркие пересветы по краям кадра (${metrics.highlightClipPct}% пикселей).`);
   }
@@ -46,24 +52,27 @@ function buildLocalOpticalCritique(imgEl: HTMLImageElement, shot: CapturedShot):
     distractions.push(`Глубокие провалы в тенях (${metrics.shadowClipPct}% кадра).`);
   }
   if (distractions.length === 0) {
-    distractions.push('Явных ярких пятен и жёстких перепадов по краям не обнаружено.');
+    distractions.push('Явных пересветов и жёстких провалов по краям не обнаружено.');
   }
 
   const improvements = [
-    metrics?.liveCompositionTip || 'Подрежьте лишние 10–15% по краям, чтобы главный объект занял больше кадра.',
+    metrics?.liveCompositionTip || 'Поместите главный объект ближе к точке третей и уберите лишнее по краям.',
     metrics?.liveLightingTip || 'Проверьте баланс экспозиции перед спуском затвора.',
   ];
 
-  const strengths = [
-    metrics && metrics.lightingStatus === 'optimal'
-      ? 'Хорошо сбалансированная общая экспозиция без пересветов.'
-      : `Корректно выбран базовый режим съёмки (${SHOOTING_MODE_META[shot.mode].label}).`,
-  ];
+  const strengths = noClearSubject
+    ? ['Для полноценного разбора сюжета подключите интернет и нажмите «Разобрать с ИИ».']
+    : [
+        metrics && metrics.lightingStatus === 'optimal'
+          ? 'Сбалансированная базовая яркость кадра без критических пересветов.'
+          : `Выбран режим съёмки «${SHOOTING_MODE_META[shot.mode].label}».`,
+      ];
 
   return {
     recommendedCrop: { x, y, width: cropW, height: cropH },
-    cropReason:
-      'Офлайн-расчёт: более плотная обрезка приближает главный акцент к точкам силы правила третей и убирает лишнее по краям.',
+    cropReason: noClearSubject
+      ? 'Офлайн-расчёт: явного объекта в центре не найдено, рамка смещена к наиболее контрастной области кадра.'
+      : 'Офлайн-расчёт: более плотная обрезка приближает главный контрастный акцент к точкам третей и убирает лишнее по краям.',
     distractions,
     improvements,
     strengths,
@@ -229,11 +238,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
+    <div className="mx-auto w-full max-w-[1320px] px-3.5 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-8">
+        <div className="min-w-0">
           <p className="text-sm font-medium text-[#F2B705]">Локальный фотодневник и разбор</p>
-          <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-[#F4F4F5] sm:text-4xl">
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[#F4F4F5] sm:text-4xl">
             Сохранённые снимки и «До / После»
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-[#9A9AA6]">
@@ -242,13 +251,13 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
           <button
             type="button"
             onClick={() => uploadInputRef.current?.click()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#26262C] bg-[#141418] px-4 text-sm font-medium text-[#F4F4F5] transition hover:border-[#3A3A44]"
+            className="inline-flex min-h-[44px] min-w-[145px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#26262C] bg-[#141418] px-3.5 text-sm font-medium text-[#F4F4F5] whitespace-nowrap transition hover:border-[#3A3A44] sm:min-w-0 sm:flex-initial sm:px-4"
           >
-            <Upload className="h-4 w-4 text-[#F2B705]" />
+            <Upload className="h-4 w-4 shrink-0 text-[#F2B705]" />
             Загрузить на разбор
           </button>
           <input
@@ -262,9 +271,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <button
             type="button"
             onClick={onGoToViewfinder}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#F2B705] px-4 text-sm font-semibold text-[#0A0A0C] transition hover:brightness-105"
+            className="inline-flex min-h-[44px] min-w-[145px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#F2B705] px-3.5 text-sm font-semibold text-[#0A0A0C] whitespace-nowrap transition hover:brightness-105 sm:min-w-0 sm:flex-initial sm:px-4"
           >
-            <Camera className="h-4 w-4" />
+            <Camera className="h-4 w-4 shrink-0" />
             Сделать новый кадр
           </button>
         </div>
@@ -373,18 +382,18 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
       {/* Fullscreen Lightbox + Before / After Smart Crop & Critique Studio */}
       {selectedShot && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-sm sm:p-5"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-5"
           role="dialog"
           aria-modal="true"
           onClick={() => setSelectedShotId(null)}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#26262C] bg-[#141418]"
+            className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#26262C] bg-[#141418]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#26262C] px-5 py-3.5">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#26262C] px-3.5 py-3 sm:px-5 sm:py-3.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
                 <span className="text-sm font-semibold text-[#F4F4F5]">
                   Разбор кадра · {SHOOTING_MODE_META[selectedShot.mode].label}
                 </span>
@@ -393,9 +402,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex max-w-full items-center gap-2">
                 {selectedShot.critique && (
-                  <div className="inline-flex rounded-xl border border-[#26262C] bg-[#0A0A0C] p-0.5">
+                  <div className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-xl border border-[#26262C] bg-[#0A0A0C] p-0.5">
                     {(
                       [
                         { id: 'before', label: 'До' },
@@ -407,7 +416,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                         key={tab.id}
                         type="button"
                         onClick={() => setCompareMode(tab.id)}
-                        className={`rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition ${
+                        className={`rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition ${
                           compareMode === tab.id
                             ? 'bg-[#F2B705] text-[#0A0A0C]'
                             : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
@@ -422,7 +431,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedShotId(null)}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#9A9AA6] hover:bg-[#222229] hover:text-[#F4F4F5]"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#9A9AA6] hover:bg-[#222229] hover:text-[#F4F4F5]"
                   aria-label="Закрыть просмотр"
                 >
                   <X className="h-5 w-5" />
@@ -431,9 +440,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             </div>
 
             {/* Body: 2 columns on desktop */}
-            <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
+            <div className="grid flex-1 grid-cols-1 overflow-y-auto overflow-x-hidden lg:grid-cols-12">
               {/* Visual Preview Pane */}
-              <div className="flex items-center justify-center bg-[#060608] p-4 lg:col-span-7">
+              <div className="flex min-w-0 items-center justify-center bg-[#060608] p-3.5 sm:p-4 lg:col-span-7">
                 {(() => {
                   const crop = selectedShot.critique?.recommendedCrop;
                   const showCroppedView = Boolean(crop && compareMode === 'after');
@@ -548,7 +557,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               </div>
 
               {/* Right Critique & Action Panel */}
-              <div className="flex flex-col justify-between gap-5 border-t border-[#26262C] p-5 lg:col-span-5 lg:border-t-0 lg:border-l">
+              <div className="flex min-w-0 flex-col justify-between gap-5 border-t border-[#26262C] p-4 sm:p-5 lg:col-span-5 lg:border-t-0 lg:border-l">
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-base font-semibold text-[#F4F4F5]">
@@ -662,22 +671,22 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDownloadCropped(selectedShot)}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#F2B705] px-4 text-xs font-semibold text-[#0A0A0C] whitespace-nowrap transition hover:brightness-105"
+                      className="inline-flex min-h-[44px] min-w-[140px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#F2B705] px-3.5 text-xs font-semibold text-[#0A0A0C] whitespace-nowrap transition hover:brightness-105"
                     >
-                      <Crop className="h-4 w-4" />
+                      <Crop className="h-4 w-4 shrink-0" />
                       Скачать с кропом JPG
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => handleDownloadOriginal(selectedShot)}
-                    className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold whitespace-nowrap transition ${
+                    className={`inline-flex min-h-[44px] min-w-[140px] flex-1 items-center justify-center gap-2 rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap transition ${
                       selectedShot.critique
                         ? 'border border-[#26262C] bg-[#0D0D11] text-[#F4F4F5] hover:border-[#3A3A44]'
                         : 'bg-[#F2B705] text-[#0A0A0C] hover:brightness-105'
                     }`}
                   >
-                    <Download className="h-4 w-4" />
+                    <Download className="h-4 w-4 shrink-0" />
                     Скачать оригинал
                   </button>
                 </div>

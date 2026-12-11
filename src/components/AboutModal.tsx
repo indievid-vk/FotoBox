@@ -11,14 +11,14 @@ export const AboutModal: React.FC<AboutModalProps> = ({ open, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="about-modal-title"
       onClick={onClose}
     >
       <div
-        className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#26262C] bg-[#141418] p-6"
+        className="max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#26262C] bg-[#141418] p-4 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

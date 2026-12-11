@@ -134,10 +134,23 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [autoAiEnabled, setAutoAiEnabled] = useState(false);
 
+  // Mobile overlay bottom sheet (zero camera layout shift when opening settings)
+  type MobileSheetType = 'overlays' | 'settings' | 'portrait' | 'scenes' | 'mission' | null;
+  const [mobileSheet, setMobileSheet] = useState<MobileSheetType>(null);
+
   // Shutter flash & feedback toast
   const [shutterFlash, setShutterFlash] = useState(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
+
+  useEffect(() => {
+    if (!mobileSheet) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileSheet(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileSheet]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -273,13 +286,26 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     return () => stopVoiceCoach();
   }, []);
 
-  // Device orientation horizon level on mobile devices
+  // Device orientation horizon level on mobile devices (handles portrait & landscape roll accurately)
   useEffect(() => {
     const handleOrientation = (e: DeviceOrientationEvent) => {
-      if (typeof e.gamma === 'number' && !Number.isNaN(e.gamma)) {
-        const clamped = Math.max(-25, Math.min(25, Math.round(e.gamma * 10) / 10));
-        setHorizonDeg(clamped);
+      if (typeof e.gamma !== 'number' || typeof e.beta !== 'number') return;
+      if (Number.isNaN(e.gamma) || Number.isNaN(e.beta)) return;
+
+      const screenAngle =
+        typeof window.screen?.orientation?.angle === 'number' ? window.screen.orientation.angle : 0;
+
+      let roll = e.gamma;
+      if (screenAngle === 90) {
+        roll = e.beta;
+      } else if (screenAngle === 270 || screenAngle === -90) {
+        roll = -e.beta;
+      } else if (screenAngle === 180) {
+        roll = -e.gamma;
       }
+
+      const clamped = Math.max(-35, Math.min(35, Math.round(roll * 2) / 2));
+      setHorizonDeg(clamped);
     };
     window.addEventListener('deviceorientation', handleOrientation);
     return () => window.removeEventListener('deviceorientation', handleOrientation);
@@ -288,17 +314,20 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   // Real-time local pixel optical analyzer loop (works 100% offline!)
   const runOpticalPass = useCallback(() => {
     if (sourceType === 'camera' && videoRef.current && videoRef.current.readyState >= 2) {
-      const result = analyzeSourcePixels(videoRef.current, mode, guide, effectiveTargetBox);
+      const result = analyzeSourcePixels(videoRef.current, mode, guide, effectiveTargetBox, {
+        horizonDeg,
+      });
       if (result) setMetrics(result);
     } else if ((sourceType === 'scene' || sourceType === 'upload') && imageRef.current && imageRef.current.complete) {
       const result = analyzeSourcePixels(imageRef.current, mode, guide, effectiveTargetBox, {
         panX: pan.x,
         panY: pan.y,
         zoom,
+        horizonDeg,
       });
       if (result) setMetrics(result);
     }
-  }, [sourceType, mode, guide, effectiveTargetBox, pan.x, pan.y, zoom]);
+  }, [sourceType, mode, guide, effectiveTargetBox, pan.x, pan.y, zoom, horizonDeg]);
 
   useEffect(() => {
     runOpticalPass();
@@ -406,8 +435,9 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                 contrast: metrics.contrast,
                 balanceX: metrics.balanceX,
                 balanceY: metrics.balanceY,
+                horizonDeg,
               }
-            : undefined,
+            : { horizonDeg },
         }),
       });
 
@@ -460,6 +490,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     captureFrameBase64,
     mode,
     metrics,
+    horizonDeg,
     voiceEnabled,
     onModeChange,
     onSelectPose,
@@ -528,6 +559,19 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
 
   const manualVisualFilter = practiceManual ? `brightness(${manualBrightnessMultiplier.toFixed(2)})` : undefined;
 
+  // Clear stale AI tips when switching shooting mode or after 12s on live moving camera
+  useEffect(() => {
+    setAiAnalysis(null);
+  }, [mode, sourceType]);
+
+  useEffect(() => {
+    if (!aiAnalysis || sourceType !== 'camera') return;
+    const timer = window.setTimeout(() => {
+      setAiAnalysis(null);
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [aiAnalysis, sourceType]);
+
   // Evaluate live Active Mission conditions
   const missionChecks = useMemo(() => {
     if (!activeMission) return null;
@@ -538,7 +582,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
       },
     ];
     if (activeMission.requireLevelHorizon) {
-      items.push({ label: 'Ровный горизонт (±1.5°)', ok: Math.abs(horizonDeg) <= 1.5 });
+      items.push({ label: 'Ровный горизонт (±2°)', ok: Math.abs(horizonDeg) <= 2.0 });
     }
     if (activeMission.requireAlignedSubject) {
       items.push({ label: 'Объект в целевой зоне', ok: Boolean(metrics?.isAlignedToTarget) });
@@ -570,14 +614,33 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     aiAnalysis?.cameraSettings.focalLength ??
     (mode === 'portrait' ? activePose.recommendedSettings.focalLength : metrics?.recommendedFocal ?? '50 мм');
 
+  const isHorizonLevel = Math.abs(horizonDeg) <= 2.0;
+  const isFrameTrulyAligned =
+    isHorizonLevel &&
+    (aiAnalysis ? aiAnalysis.hasClearSubject && aiAnalysis.isCompositionGood : Boolean(metrics?.isAlignedToTarget));
+
   const isPortraitContext = mode === 'portrait' || Boolean(aiAnalysis?.isHumanDetected);
   const currentSceneSrc = sourceType === 'upload' && uploadedImageUrl ? uploadedImageUrl : activeScene.imageUrl;
 
-  const liveQuickPrompt =
-    aiAnalysis?.quickAction ??
-    (metrics?.isAlignedToTarget
-      ? metrics.liveCompositionTip
-      : metrics?.liveCompositionTip || 'Наведите объект в обозначенную зону композиции');
+  // Honest live status badge & coaching tip (live tilted horizon ALWAYS overrides stale praise!)
+  const liveStatusLabel = !isHorizonLevel
+    ? `Завал горизонта ${horizonDeg > 0 ? '+' : '−'}${
+        Math.abs(horizonDeg) >= 10 ? Math.round(Math.abs(horizonDeg)) : Math.abs(horizonDeg).toFixed(1)
+      }°`
+    : aiAnalysis
+      ? !aiAnalysis.hasClearSubject
+        ? 'Нет объекта в кадре'
+        : aiAnalysis.isCompositionGood
+          ? `Горизонт 0° · ${aiAnalysis.subjectSummary}`
+          : aiAnalysis.subjectSummary
+      : metrics?.statusBadge ?? effectiveTargetBox.label;
+
+  const liveQuickPrompt = !isHorizonLevel
+    ? metrics?.liveCompositionTip ??
+      `Горизонт завален на ${Math.round(Math.abs(horizonDeg))}° — выровняйте камеру до зелёной линии уровня.`
+    : aiAnalysis?.quickAction ??
+      metrics?.liveCompositionTip ??
+      'Наведите главный объект в целевую рамку композиции.';
 
   // Hands-free Russian Voice Coach live guidance
   useEffect(() => {
@@ -659,14 +722,486 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     window.setTimeout(() => setSavedToast(null), 3200);
   };
 
+  const hasCustomOverlayActive = showZebra || (showArPose && isPortraitContext) || guide !== 'thirds' || voiceEnabled;
+
+  // Shared Panel Content: Optimal Exposure Settings & Manual Dials
+  const renderExposureSettingsCard = () => (
+    <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-4 sm:p-5">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-[#F4F4F5]">Оптимальные настройки</h2>
+        <button
+          type="button"
+          onClick={() => setPracticeManual((v) => !v)}
+          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition ${
+            practiceManual
+              ? 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
+              : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          {practiceManual ? 'Свои крутилки' : 'Покрутить'}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 border-b border-[#26262C] pb-4 sm:gap-2.5">
+        <div className="min-w-0 rounded-xl bg-[#0D0D11] p-2.5 sm:p-3">
+          <div className="truncate text-[11px] text-[#9A9AA6]">Диафрагма</div>
+          <div className="mt-1 truncate font-telemetry text-sm font-semibold text-[#F2B705] sm:text-lg">
+            {displayAperture}
+          </div>
+        </div>
+        <div className="min-w-0 rounded-xl bg-[#0D0D11] p-2.5 sm:p-3">
+          <div className="truncate text-[11px] text-[#9A9AA6]">Выдержка</div>
+          <div className="mt-1 truncate font-telemetry text-sm font-semibold text-[#F4F4F5] sm:text-lg">
+            {displayShutter}
+          </div>
+        </div>
+        <div className="min-w-0 rounded-xl bg-[#0D0D11] p-2.5 sm:p-3">
+          <div className="truncate text-[11px] text-[#9A9AA6]">Чувствит.</div>
+          <div className="mt-1 truncate font-telemetry text-sm font-semibold text-[#F4F4F5] sm:text-base">
+            {displayIso}
+          </div>
+        </div>
+      </div>
+
+      {practiceManual && (
+        <div className="space-y-3 border-b border-[#26262C] py-4">
+          <div>
+            <div className="mb-1 flex justify-between text-xs">
+              <span className="text-[#9A9AA6]">Диафрагма (размытие фона)</span>
+              <span className="font-telemetry text-[#F2B705]">{APERTURE_STOPS[apertureIdx]}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={APERTURE_STOPS.length - 1}
+              value={apertureIdx}
+              onChange={(e) => setApertureIdx(Number(e.target.value))}
+              className="camera-dial w-full"
+            />
+          </div>
+          <div>
+            <div className="mb-1 flex justify-between text-xs">
+              <span className="text-[#9A9AA6]">Выдержка (заморозка движения)</span>
+              <span className="font-telemetry text-[#F4F4F5]">{SHUTTER_STOPS[shutterIdx]}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={SHUTTER_STOPS.length - 1}
+              value={shutterIdx}
+              onChange={(e) => setShutterIdx(Number(e.target.value))}
+              className="camera-dial w-full"
+            />
+          </div>
+          <div>
+            <div className="mb-1 flex justify-between text-xs">
+              <span className="text-[#9A9AA6]">ISO (яркость в темноте)</span>
+              <span className="font-telemetry text-[#F4F4F5]">{ISO_STOPS[isoIdx]}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={ISO_STOPS.length - 1}
+              value={isoIdx}
+              onChange={(e) => setIsoIdx(Number(e.target.value))}
+              className="camera-dial w-full"
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="mt-3.5 space-y-2 text-sm">
+        <div className="flex items-center justify-between text-xs text-[#9A9AA6]">
+          <span>Оптика · {displayFocal}</span>
+          <span>
+            {aiAnalysis?.cameraSettings.whiteBalance ??
+              (metrics ? `${metrics.colorTempK}K · ${metrics.warmthLabel}` : '5200K · Дневной')}
+          </span>
+        </div>
+        <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
+          {aiAnalysis?.cameraSettings.reason ??
+            metrics?.settingsReason ??
+            'Подбираем экспозицию под освещённость сцены...'}
+        </p>
+      </div>
+    </section>
+  );
+
+  // Shared Panel Content: Light & Composition Diagnostics
+  const renderLightAndCompCard = () => (
+    <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-[#F4F4F5]">Свет и композиция</h2>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#9A9AA6]">
+          <input
+            type="checkbox"
+            checked={autoAiEnabled}
+            disabled={!isOnline}
+            onChange={(e) => setAutoAiEnabled(e.target.checked)}
+            className="h-4 w-4 accent-[#F2B705]"
+          />
+          <span>Авто ИИ (6 с)</span>
+        </label>
+      </div>
+
+      {!isOnline && (
+        <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#2E2E36] bg-[#0D0D11] px-3 py-2 text-xs text-[#D4D4DC]">
+          <WifiOff className="h-4 w-4 shrink-0 text-[#F2B705]" />
+          <span>Офлайн-режим: работает локальный анализ света, зебра, голос и сетка.</span>
+        </div>
+      )}
+
+      {aiError && (
+        <div className="mb-3 rounded-xl border border-[#E11D48]/35 bg-[#E11D48]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+          {aiError}
+        </div>
+      )}
+
+      <div className="space-y-3.5">
+        <div>
+          <div className="mb-1 flex items-center justify-between text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#F4F4F5]">
+              <Sun className="h-3.5 w-3.5 text-[#F2B705]" />
+              Освещение
+            </span>
+            <span
+              className={`font-medium ${
+                metrics?.lightingStatus === 'optimal'
+                  ? 'text-[#10B981]'
+                  : metrics?.lightingStatus === 'overexposed'
+                    ? 'text-[#FB7185]'
+                    : 'text-[#F2B705]'
+              }`}
+            >
+              {metrics?.lightingStatusLabel ?? 'Замер...'}
+            </span>
+          </div>
+          <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
+            {aiAnalysis?.lightingAdvice ?? metrics?.liveLightingTip ?? activeScene.lightingSummary}
+          </p>
+        </div>
+
+        <div className="h-px bg-[#26262C]" />
+
+        <div>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#F4F4F5]">
+              <ScanEye className="h-3.5 w-3.5 text-[#F2B705]" />
+              Композиция и горизонт
+            </span>
+            <span
+              className={`font-medium ${
+                !isHorizonLevel
+                  ? 'text-[#FB7185]'
+                  : isFrameTrulyAligned
+                    ? 'text-[#10B981]'
+                    : 'text-[#F2B705]'
+              }`}
+            >
+              {liveStatusLabel}
+            </span>
+          </div>
+          <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
+            {!isHorizonLevel
+              ? metrics?.liveCompositionTip
+              : aiAnalysis?.compositionAdvice ?? metrics?.liveCompositionTip}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+
+  // Shared Panel Content: Portrait & AR Pose Coaching
+  const renderPortraitCoachCard = (compactInSheet = false) => (
+    <section
+      className={
+        compactInSheet
+          ? 'space-y-4'
+          : 'rounded-2xl border border-[#F2B705]/35 bg-[#141418] p-4 sm:p-5'
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {!compactInSheet && <Layers className="h-4 w-4 shrink-0 text-[#F2B705]" />}
+          <h2 className="text-sm font-semibold text-[#F4F4F5] sm:text-base">
+            {compactInSheet ? 'Силуэт и подсказки модели' : 'Портрет и AR-поза'}
+          </h2>
+        </div>
+        <div className="flex items-center gap-2">
+          {compactInSheet && (
+            <button
+              type="button"
+              onClick={() => onToggleArPose(!showArPose)}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                showArPose
+                  ? 'border-[#F2B705]/60 bg-[#F2B705]/15 text-[#F2B705]'
+                  : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6]'
+              }`}
+            >
+              <UserRound className="h-3.5 w-3.5" />
+              {showArPose ? 'AR вкл' : 'AR выкл'}
+            </button>
+          )}
+          {speechAvailable && (
+            <button
+              type="button"
+              onClick={handleSpeakModelDirection}
+              title="Озвучить подсказку позы и эмоции вслух для модели"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#26262C] bg-[#0D0D11] px-2.5 text-xs text-[#D4D4DC] whitespace-nowrap hover:border-[#F2B705]/50 hover:text-[#F2B705]"
+            >
+              <Volume2 className="h-3.5 w-3.5" />
+              Модели
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSheet(null);
+              onJumpToPortraitLibrary();
+            }}
+            className="text-xs font-medium text-[#F2B705] whitespace-nowrap hover:underline"
+          >
+            Все 9 поз →
+          </button>
+        </div>
+      </div>
+
+      {/* Compact AR Pose selector (all 9 poses) */}
+      <div className="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+        {PORTRAIT_POSES.map((pose) => {
+          const active = pose.id === activePose.id && showArPose;
+          return (
+            <button
+              key={pose.id}
+              type="button"
+              onClick={() => {
+                onSelectPose(pose.id);
+                onToggleArPose(true);
+              }}
+              className={`min-h-[40px] min-w-0 rounded-xl border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                active
+                  ? 'border-[#F2B705] bg-[#F2B705]/15 text-[#F4F4F5]'
+                  : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6] hover:border-[#3A3A44] hover:text-[#F4F4F5]'
+              }`}
+            >
+              <div className="truncate">{pose.name}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* AR Overlay fine-tuning controls */}
+      {showArPose && (
+        <div className="space-y-2.5 rounded-xl bg-[#0D0D11] p-3">
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
+            <span className="shrink-0 text-xs text-[#9A9AA6]">Прозрачность AR</span>
+            <input
+              type="range"
+              min="0.15"
+              max="0.9"
+              step="0.05"
+              value={arOpacity}
+              onChange={(e) => setArOpacity(Number(e.target.value))}
+              className="camera-dial min-w-0 flex-1 max-w-[140px]"
+            />
+            <span className="font-telemetry w-9 shrink-0 text-right text-xs text-[#F4F4F5]">
+              {Math.round(arOpacity * 100)}%
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
+            <span className="shrink-0 text-xs text-[#9A9AA6]">Масштаб позы</span>
+            <input
+              type="range"
+              min="0.8"
+              max="1.25"
+              step="0.05"
+              value={arScale}
+              onChange={(e) => setArScale(Number(e.target.value))}
+              className="camera-dial min-w-0 flex-1 max-w-[140px]"
+            />
+            <span className="font-telemetry w-9 shrink-0 text-right text-xs text-[#F4F4F5]">
+              {Math.round(arScale * 100)}%
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setArMirrored((m) => !m)}
+              className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition ${
+                arMirrored
+                  ? 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
+                  : 'border-[#26262C] bg-[#141418] text-[#D4D4DC]'
+              }`}
+            >
+              <FlipHorizontal2 className="h-3.5 w-3.5" />
+              Отзеркалить
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowArCues((c) => !c)}
+              className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition ${
+                showArCues
+                  ? 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
+                  : 'border-[#26262C] bg-[#141418] text-[#D4D4DC]'
+              }`}
+            >
+              Подписи линий
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Structured Portrait Recommendations */}
+      <dl className="space-y-3 text-[13px]">
+        <div>
+          <dt className="text-xs font-semibold text-[#F2B705]">Ракурс лица</dt>
+          <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
+            {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.angle
+              ? aiAnalysis.portraitAdvice.angle
+              : activePose.angleTip}
+          </dd>
+        </div>
+        <div className="h-px bg-[#26262C]" />
+        <div>
+          <dt className="text-xs font-semibold text-[#F2B705]">Освещение лица</dt>
+          <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
+            {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.faceLighting
+              ? aiAnalysis.portraitAdvice.faceLighting
+              : activePose.lightingTip}
+          </dd>
+        </div>
+        <div className="h-px bg-[#26262C]" />
+        <div>
+          <dt className="text-xs font-semibold text-[#F2B705]">Поза и осанка</dt>
+          <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
+            {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.pose
+              ? aiAnalysis.portraitAdvice.pose
+              : activePose.poseTip}
+          </dd>
+        </div>
+        <div className="h-px bg-[#26262C]" />
+        <div>
+          <dt className="text-xs font-semibold text-[#F2B705]">Выражение лица</dt>
+          <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
+            {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.expression
+              ? aiAnalysis.portraitAdvice.expression
+              : activePose.expressionTip}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+
+  // Shared Panel Content: Training Scenes & Zoom/Tilt Reframing
+  const renderScenesAndReframingContent = (closeOnPick = false) => (
+    <div className="space-y-3.5">
+      <div className="space-y-2.5 rounded-xl bg-[#0D0D11] p-3">
+        <label className="flex items-center justify-between gap-3 text-xs text-[#9A9AA6]">
+          <span className="shrink-0">Зум кадра</span>
+          <input
+            type="range"
+            min="1"
+            max="1.7"
+            step="0.02"
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="camera-dial min-w-0 flex-1"
+          />
+          <span className="font-telemetry w-10 shrink-0 text-right text-[#F4F4F5]">{zoom.toFixed(1)}×</span>
+        </label>
+
+        <label className="flex items-center justify-between gap-3 text-xs text-[#9A9AA6]">
+          <span className="shrink-0">Наклон горизонта</span>
+          <input
+            type="range"
+            min="-12"
+            max="12"
+            step="0.5"
+            value={horizonDeg}
+            onChange={(e) => setHorizonDeg(Number(e.target.value))}
+            className="camera-dial min-w-0 flex-1"
+          />
+          <span className="font-telemetry w-10 shrink-0 text-right text-[#F4F4F5]">
+            {horizonDeg > 0 ? `+${horizonDeg.toFixed(1)}°` : `${horizonDeg.toFixed(1)}°`}
+          </span>
+        </label>
+
+        <div className="flex justify-end pt-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setPan({ x: 0, y: 0 });
+              setZoom(1.1);
+              setHorizonDeg(0);
+            }}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#26262C] bg-[#141418] px-3 text-xs text-[#D4D4DC] hover:bg-[#1E1E24]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Сбросить кадрирование
+          </button>
+        </div>
+      </div>
+
+      {sourceType === 'scene' && (
+        <div className="grid grid-cols-2 gap-2.5">
+          {TRAINING_SCENES.map((scene) => {
+            const selected = scene.id === selectedSceneId;
+            return (
+              <button
+                key={scene.id}
+                type="button"
+                onClick={() => {
+                  handleSelectScene(scene.id);
+                  if (closeOnPick) setMobileSheet(null);
+                }}
+                className={`group overflow-hidden rounded-xl border text-left transition ${
+                  selected
+                    ? 'border-[#F2B705] bg-[#1C1C22]'
+                    : 'border-[#26262C] bg-[#0F0F13] hover:border-[#3A3A44]'
+                }`}
+              >
+                <div className="aspect-[4/3] w-full overflow-hidden bg-[#0A0A0C]">
+                  <img
+                    src={scene.imageUrl}
+                    alt={scene.title}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <div className="p-2">
+                  <div className="truncate text-xs font-semibold text-[#F4F4F5]">{scene.title}</div>
+                  <div className="mt-0.5 truncate text-[11px] text-[#9A9AA6]">
+                    {SHOOTING_MODE_META[scene.mode].label}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="mx-auto w-full max-w-[1400px] px-4 py-5 sm:px-6 lg:px-8">
-      {/* Active Photo Mission Banner (only shown when user started a mission) */}
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-2.5 pt-2 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-2 lg:mx-auto lg:block lg:h-auto lg:max-w-[1400px] lg:overflow-visible lg:px-8 lg:py-5">
+      {/* Shared hidden photo upload input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileUpload}
+        className="hidden"
+      />
+
+      {/* DESKTOP ONLY: Active Photo Mission Banner */}
       {activeMission && missionChecks && (
-        <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#F2B705]/45 bg-[#161510] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Target className="h-4 w-4 text-[#F2B705]" />
+        <div className="mb-4 hidden flex-row items-center justify-between gap-3 rounded-2xl border border-[#F2B705]/45 bg-[#161510] px-4 py-3.5 lg:flex">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              <Target className="h-4 w-4 shrink-0 text-[#F2B705]" />
               <span className="font-semibold text-[#F2B705]">Активная миссия</span>
               <span aria-hidden="true" className="text-[#9A9AA6]">
                 ·
@@ -684,21 +1219,21 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                     item.ok ? 'text-[#10B981]' : 'text-[#9A9AA6]'
                   }`}
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   {item.label}
                 </span>
               ))}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <span className="text-xs font-medium text-[#D4D4DC]">
               {missionChecks.allReady ? 'Условия выполнены — жмите «Снять»!' : 'Выполните условия и нажмите «Снять»'}
             </span>
             <button
               type="button"
               onClick={onClearMission}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#9A9AA6] hover:bg-[#26262C] hover:text-[#F4F4F5]"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#9A9AA6] hover:bg-[#26262C] hover:text-[#F4F4F5]"
               aria-label="Скрыть активную миссию"
             >
               <X className="h-4 w-4" />
@@ -707,59 +1242,48 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Top workspace toolbar: Source selector & Shooting Mode */}
-      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        {/* Input source segmented control */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-xl border border-[#26262C] bg-[#141418] p-1">
-            <button
-              type="button"
-              onClick={() => setSourceType('scene')}
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-                sourceType === 'scene'
-                  ? 'bg-[#26262C] text-[#F4F4F5]'
-                  : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
-              }`}
-            >
-              <ImageIcon className="h-4 w-4" />
-              Учебные сцены
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceType('camera')}
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-                sourceType === 'camera'
-                  ? 'bg-[#F2B705] text-[#0A0A0C]'
-                  : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
-              }`}
-            >
-              <Camera className="h-4 w-4" />
-              Живая камера
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-                sourceType === 'upload'
-                  ? 'bg-[#26262C] text-[#F4F4F5]'
-                  : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
-              }`}
-            >
-              <Upload className="h-4 w-4" />
-              Своё фото
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileUpload}
-              className="hidden"
-            />
-          </div>
+      {/* DESKTOP ONLY: Top Workspace Toolbar */}
+      <div className="mb-5 hidden w-full min-w-0 items-center justify-between gap-3 lg:flex">
+        <div className="inline-flex items-center rounded-xl border border-[#26262C] bg-[#141418] p-1">
+          <button
+            type="button"
+            onClick={() => setSourceType('scene')}
+            className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors ${
+              sourceType === 'scene'
+                ? 'bg-[#26262C] text-[#F4F4F5]'
+                : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
+            }`}
+          >
+            <ImageIcon className="h-4 w-4 shrink-0" />
+            <span>Сцены учебные</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSourceType('camera')}
+            className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors ${
+              sourceType === 'camera'
+                ? 'bg-[#F2B705] text-[#0A0A0C]'
+                : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
+            }`}
+          >
+            <Camera className="h-4 w-4 shrink-0" />
+            <span>Камера</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors ${
+              sourceType === 'upload'
+                ? 'bg-[#26262C] text-[#F4F4F5]'
+                : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
+            }`}
+          >
+            <Upload className="h-4 w-4 shrink-0" />
+            <span>Своё фото</span>
+          </button>
         </div>
 
-        {/* Shooting mode selector */}
-        <div className="inline-flex items-center overflow-x-auto rounded-xl border border-[#26262C] bg-[#141418] p-1">
+        <div className="inline-flex items-center rounded-xl border border-[#26262C] bg-[#141418] p-1">
           {(Object.keys(SHOOTING_MODE_META) as ShootingMode[]).map((m) => (
             <button
               key={m}
@@ -773,7 +1297,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                   onToggleArPose(false);
                 }
               }}
-              className={`min-h-[40px] rounded-lg px-3.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[40px] rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors ${
                 mode === m
                   ? 'bg-[#F4F4F5] text-[#0A0A0C]'
                   : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
@@ -785,20 +1309,112 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Main 2-column Studio Layout (Viewfinder 8 cols + Live Coach Panel 4 cols) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* LEFT COLUMN: Interactive Optical Viewfinder */}
-        <div className="space-y-4 lg:col-span-8">
-          {/* Viewfinder Stage (4:3 aspect ratio matching optical sensors) */}
+      {/* MOBILE ONLY: Fixed-Height Top Micro-Strip (NEVER wraps or shifts camera) */}
+      <div className="mb-1.5 flex h-9 w-full shrink-0 items-center justify-between gap-1.5 lg:hidden">
+        <div className="grid min-w-0 flex-1 grid-cols-3 rounded-xl border border-[#26262C] bg-[#141418] p-0.5">
+          <button
+            type="button"
+            onClick={() => setSourceType('scene')}
+            className={`inline-flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors ${
+              sourceType === 'scene' ? 'bg-[#26262C] text-[#F4F4F5]' : 'text-[#9A9AA6]'
+            }`}
+          >
+            <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Сцены</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSourceType('camera')}
+            className={`inline-flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold transition-colors ${
+              sourceType === 'camera' ? 'bg-[#F2B705] text-[#0A0A0C]' : 'text-[#9A9AA6]'
+            }`}
+          >
+            <Camera className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Камера</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className={`inline-flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors ${
+              sourceType === 'upload' ? 'bg-[#26262C] text-[#F4F4F5]' : 'text-[#9A9AA6]'
+            }`}
+          >
+            <Upload className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Фото</span>
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {activeMission && missionChecks && (
+            <button
+              type="button"
+              onClick={() => setMobileSheet('mission')}
+              className={`inline-flex h-9 items-center gap-1 rounded-xl border px-2 text-[11px] font-semibold transition ${
+                missionChecks.allReady
+                  ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]'
+                  : 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
+              }`}
+              aria-label="Открыть активную миссию"
+            >
+              <Target className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden min-[380px]:inline">Миссия</span>
+            </button>
+          )}
+
+          {sourceType === 'camera' ? (
+            <button
+              type="button"
+              onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#26262C] bg-[#141418] text-[#F4F4F5] active:scale-95"
+              aria-label="Переключить камеру"
+              title="Переключить камеру"
+            >
+              <SwitchCamera className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileSheet('scenes')}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#26262C] bg-[#141418] text-[#D4D4DC] active:scale-95"
+              aria-label="Выбрать сцену и зум"
+              title="Сцены и зум"
+            >
+              <Layers className="h-4 w-4 text-[#F2B705]" />
+            </button>
+          )}
+
+          {speechAvailable && (
+            <button
+              type="button"
+              onClick={handleToggleVoice}
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
+                voiceEnabled
+                  ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]'
+                  : 'border-[#26262C] bg-[#141418] text-[#9A9AA6]'
+              }`}
+              aria-label={voiceEnabled ? 'Выключить голосовой помощник' : 'Включить голосовой помощник'}
+              title="Голосовые подсказки"
+            >
+              {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Responsive Layout: Locked Flex Column on Mobile, 12-Col Studio Grid on Desktop */}
+      <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
+        {/* LEFT COLUMN: Single Shared Viewfinder Stage */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:col-span-8 lg:block lg:space-y-4">
+          {/* SINGLE Locked Viewfinder Stage (NEVER shifts when settings open on mobile!) */}
           <div
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className={`relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#26262C] bg-[#050507] ${
+            className={`relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-[#26262C] bg-[#050507] lg:flex-none lg:aspect-[4/3] ${
               sourceType !== 'camera' ? 'cursor-grab active:cursor-grabbing' : ''
             }`}
           >
-            {/* Camera Video Feed */}
+            {/* Camera Video Feed (Single mounted instance) */}
             {sourceType === 'camera' && (
               <>
                 <video
@@ -812,19 +1428,19 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                   style={{ filter: manualVisualFilter }}
                 />
                 {!cameraActive && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0D0D10] p-6 text-center">
-                    <Camera className="mb-3 h-10 w-10 text-[#F2B705]" />
-                    <p className="max-w-md text-base font-medium text-[#F4F4F5]">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0D0D10] p-5 text-center">
+                    <Camera className="mb-2.5 h-9 w-9 text-[#F2B705]" />
+                    <p className="max-w-md text-sm font-medium text-[#F4F4F5] sm:text-base">
                       {cameraError || 'Подключаем камеру устройства...'}
                     </p>
-                    <p className="mt-2 max-w-md text-sm text-[#9A9AA6]">
+                    <p className="mt-1.5 max-w-md text-xs text-[#9A9AA6] sm:text-sm">
                       На смартфоне откроется основная камера с живыми направляющими и AR-силуэтами.
                     </p>
-                    <div className="mt-5 flex flex-wrap justify-center gap-3">
+                    <div className="mt-4 flex flex-wrap justify-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => startCamera(facingMode)}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#F2B705] px-4 py-2 text-sm font-semibold text-[#0A0A0C] transition hover:brightness-105"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#F2B705] px-4 py-2 text-xs font-semibold text-[#0A0A0C] transition hover:brightness-105 sm:text-sm"
                       >
                         <RefreshCw className="h-4 w-4" />
                         Повторить
@@ -832,9 +1448,9 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => setSourceType('scene')}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#2E2E36] bg-[#18181D] px-4 py-2 text-sm font-medium text-[#F4F4F5] transition hover:bg-[#222229]"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#2E2E36] bg-[#18181D] px-4 py-2 text-xs font-medium text-[#F4F4F5] transition hover:bg-[#222229] sm:text-sm"
                       >
-                        Открыть учебные сцены
+                        Учебные сцены
                       </button>
                     </div>
                   </div>
@@ -842,7 +1458,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               </>
             )}
 
-            {/* Interactive Training Scene or Uploaded Photo */}
+            {/* Interactive Training Scene or Uploaded Photo (Single mounted instance) */}
             {(sourceType === 'scene' || sourceType === 'upload') && (
               <>
                 {!imageLoadFailed ? (
@@ -890,8 +1506,9 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               showTargetZone={showTargetZone}
               showHorizon={showHorizon}
               horizonDeg={horizonDeg}
-              isAligned={Boolean(metrics?.isAlignedToTarget)}
+              isAligned={isFrameTrulyAligned}
               balancePoint={metrics ? { x: metrics.balanceX, y: metrics.balanceY } : undefined}
+              showBalancePointer={metrics?.subjectPresence === 'off-target'}
               flipGolden={flipGolden}
             />
 
@@ -907,42 +1524,56 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             )}
 
             {/* Top Viewfinder Optical Telemetry Scrim */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 via-black/45 to-transparent px-4 pt-3 pb-7">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {/* Tabular Camera Exposure Telemetry */}
-                <div className="flex items-center gap-3 font-telemetry text-xs text-[#F4F4F5] sm:gap-4 sm:text-sm">
+            <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 via-black/40 to-transparent px-2.5 pt-2 pb-5 sm:px-4 sm:pt-3 sm:pb-7">
+              <div className="flex items-center justify-between gap-2">
+                {/* Tabular Camera Exposure Telemetry (Tappable on mobile to open Exposure Sheet) */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMobileSheet('settings');
+                  }}
+                  className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-lg bg-black/30 px-1.5 py-0.5 font-telemetry text-[11px] text-[#F4F4F5] backdrop-blur-[2px] lg:pointer-events-none lg:gap-3 lg:bg-transparent lg:p-0 lg:text-sm lg:backdrop-blur-none"
+                  title="Открыть настройки экспозиции"
+                >
                   <span className="font-semibold text-[#F2B705]">{displayAperture}</span>
-                  <span aria-hidden="true" className="text-white/30">
+                  <span aria-hidden="true" className="text-white/35">
                     /
                   </span>
-                  <span>{displayShutter}</span>
-                  <span aria-hidden="true" className="text-white/30">
+                  <span className="truncate">{displayShutter}</span>
+                  <span aria-hidden="true" className="text-white/35">
                     /
                   </span>
-                  <span>{displayIso}</span>
-                  <span aria-hidden="true" className="hidden text-white/30 sm:inline">
+                  <span className="truncate">{displayIso}</span>
+                  {practiceManual && (
+                    <span className="ml-0.5 rounded bg-[#F2B705] px-1 text-[9px] font-bold text-[#0A0A0C]">M</span>
+                  )}
+                  <span aria-hidden="true" className="hidden text-white/30 lg:inline">
                     ·
                   </span>
-                  <span className="hidden text-[#D4D4DC] sm:inline">
+                  <span className="hidden text-[#D4D4DC] lg:inline">
                     {metrics ? `${metrics.colorTempK}K` : '5200K'}
                   </span>
                   {metrics && (
-                    <span className="hidden text-[#D4D4DC] md:inline">
+                    <span className="hidden text-[#D4D4DC] xl:inline">
                       EV {metrics.evDelta > 0 ? `+${metrics.evDelta}` : metrics.evDelta}
                     </span>
                   )}
-                </div>
+                </button>
 
-                {/* Live Mini Luminance Histogram & Zebra Readout */}
-                <div className="flex items-center gap-3">
+                {/* Live Mini Luminance Histogram & Horizon Angle */}
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                   {showZebra && metrics && (
-                    <span className="font-telemetry text-[11px] text-[#F4F4F5]">
+                    <span className="font-telemetry text-[10px] text-[#F4F4F5] sm:text-[11px]">
                       <span className="text-[#FB7185]">▲{metrics.highlightClipPct}%</span>{' '}
                       <span className="text-[#38BDF8]">▼{metrics.shadowClipPct}%</span>
                     </span>
                   )}
                   {metrics && (
-                    <div className="flex h-6 w-20 items-end gap-[2px] opacity-90" title="Живая гистограмма яркости">
+                    <div
+                      className="flex h-4 w-11 items-end gap-[1.5px] opacity-90 sm:h-6 sm:w-20 sm:gap-[2px]"
+                      title="Живая гистограмма яркости"
+                    >
                       {metrics.histogram.map((val, idx) => (
                         <div
                           key={idx}
@@ -960,45 +1591,79 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                       ))}
                     </div>
                   )}
-                  <span className="font-telemetry text-[11px] text-[#D4D4DC]">
+                  <span
+                    className={`font-telemetry text-[10px] font-semibold sm:text-[11px] ${
+                      isHorizonLevel
+                        ? 'text-[#10B981]'
+                        : Math.abs(horizonDeg) > 6
+                          ? 'text-[#FB7185]'
+                          : 'text-[#F2B705]'
+                    }`}
+                  >
                     {horizonDeg === 0 ? '0.0°' : `${horizonDeg > 0 ? '+' : ''}${horizonDeg.toFixed(1)}°`}
                   </span>
                 </div>
               </div>
             </div>
 
+            {/* Mobile Dismissible AI Notice Overlay inside Viewfinder (never shifts layout) */}
+            {aiError && (
+              <div className="absolute top-10 right-2.5 left-2.5 z-20 flex items-center justify-between gap-2 rounded-xl border border-[#E11D48]/45 bg-[#190B10]/92 px-3 py-2 text-[11px] text-[#FCA5A5] backdrop-blur-md lg:hidden">
+                <span className="leading-snug">{aiError}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAiError(null);
+                  }}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#FCA5A5] hover:bg-white/10"
+                  aria-label="Скрыть уведомление"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Bottom Live Prompt Scrim & Target Label */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pt-10 pb-3.5">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 pt-6 pb-2 sm:px-4 sm:pt-10 sm:pb-3.5">
               <div className="flex items-end justify-between gap-3">
-                <div className="max-w-xl">
-                  <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-[#D4D4DC]">
-                    <span className="font-medium text-[#F2B705]">
-                      {aiAnalysis ? 'ИИ-режиссёр' : 'Подсказка в реальном времени'}
+                <div className="min-w-0 max-w-xl">
+                  <div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-[#D4D4DC] sm:mb-1 sm:gap-2 sm:text-xs">
+                    <span className="font-semibold text-[#F2B705]">
+                      {aiAnalysis && isHorizonLevel ? 'ИИ-режиссёр' : 'Подсказка'}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>
-                      {metrics?.isAlignedToTarget ? 'Кадр выровнен' : effectiveTargetBox.label}
+                    <span
+                      className={`truncate font-medium ${
+                        !isHorizonLevel
+                          ? 'text-[#FB7185]'
+                          : isFrameTrulyAligned
+                            ? 'text-[#10B981]'
+                            : 'text-[#F4F4F5]'
+                      }`}
+                    >
+                      {liveStatusLabel}
                     </span>
                     {voiceEnabled && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-[#10B981]">Голос вкл.</span>
+                        <span className="text-[#10B981]">Голос</span>
                       </>
                     )}
                     {showZebra && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-[#FB7185]">Зебра пересветов</span>
+                        <span className="text-[#FB7185]">Зебра</span>
                       </>
                     )}
                   </div>
-                  <p className="text-sm font-medium leading-snug text-[#F4F4F5] sm:text-[15px]">
+                  <p className="line-clamp-2 text-[11px] font-medium leading-snug text-[#F4F4F5] sm:text-xs lg:line-clamp-none lg:text-[15px]">
                     {liveQuickPrompt}
                   </p>
                 </div>
 
                 {sourceType !== 'camera' && (
-                  <div className="hidden items-center gap-1.5 text-xs text-[#D4D4DC]/80 sm:flex">
+                  <div className="hidden shrink-0 items-center gap-1.5 text-xs text-[#D4D4DC]/80 lg:flex">
                     <Move className="h-3.5 w-3.5" />
                     <span>Перетащите кадр</span>
                   </div>
@@ -1011,24 +1676,145 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
 
             {/* Saved Shot Confirmation Toast */}
             {savedToast && (
-              <div className="absolute top-14 left-1/2 z-20 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-xl border border-[#10B981]/40 bg-[#0A0A0C]/92 px-4 py-2 text-xs font-medium text-[#F4F4F5] backdrop-blur-md">
-                <Check className="h-4 w-4 shrink-0 text-[#10B981]" />
+              <div className="absolute top-12 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-xl border border-[#10B981]/40 bg-[#0A0A0C]/92 px-3 py-1.5 text-[11px] font-medium text-[#F4F4F5] backdrop-blur-md sm:top-14 sm:px-3.5 sm:py-2 sm:text-xs">
+                <Check className="h-3.5 w-3.5 shrink-0 text-[#10B981] sm:h-4 sm:w-4" />
                 <span className="truncate">{savedToast}</span>
               </div>
             )}
           </div>
 
-          {/* Primary Viewfinder Action Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#26262C] bg-[#141418] p-3.5">
-            {/* Guide, Zebra, Voice & Overlay toggles */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-xl bg-[#0A0A0C] p-1">
+          {/* MOBILE ONLY: Thumb-Zone Pro Camera Control Deck (Locked under viewfinder, zero scroll!) */}
+          <div className="mt-2 shrink-0 space-y-2 lg:hidden">
+            {/* Row 1: 4-Mode Switcher (Strict grid-cols-4, zero clipping) */}
+            <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#26262C] bg-[#141418] p-1">
+              {(Object.keys(SHOOTING_MODE_META) as ShootingMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    onModeChange(m);
+                    setGuide(SHOOTING_MODE_META[m].defaultGuide);
+                    if (m === 'portrait') {
+                      onToggleArPose(true);
+                    } else {
+                      onToggleArPose(false);
+                    }
+                  }}
+                  className={`h-8 min-w-0 truncate rounded-lg px-1 text-[11px] font-medium transition-colors ${
+                    mode === m ? 'bg-[#F4F4F5] font-semibold text-[#0A0A0C]' : 'text-[#9A9AA6]'
+                  }`}
+                >
+                  {SHOOTING_MODE_META[m].label}
+                </button>
+              ))}
+            </div>
+
+            {/* Row 2: 5-Slot Pro Camera Shutter Bar */}
+            <div className="grid grid-cols-5 items-center gap-1 pt-0.5">
+              {/* Slot 1: Grid & Overlays Bottom Sheet */}
+              <button
+                type="button"
+                onClick={() => setMobileSheet('overlays')}
+                className="relative flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-[#26262C] bg-[#141418] px-1 text-[#D4D4DC] active:scale-95"
+              >
+                <Grid3X3 className={`h-[18px] w-[18px] ${hasCustomOverlayActive ? 'text-[#F2B705]' : 'text-[#D4D4DC]'}`} />
+                <span className="max-w-full truncate text-[10px] font-medium">Сетка</span>
+                {hasCustomOverlayActive && (
+                  <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#F2B705]" />
+                )}
+              </button>
+
+              {/* Slot 2: Instant AI Frame Analysis */}
+              <button
+                type="button"
+                onClick={runAiAnalysis}
+                disabled={isAnalyzingAi || !isOnline}
+                className="relative flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-[#F2B705]/40 bg-[#F2B705]/10 px-1 text-[#F2B705] transition active:scale-95 disabled:opacity-40"
+              >
+                <Sparkles className={`h-[18px] w-[18px] ${isAnalyzingAi ? 'animate-spin' : ''}`} />
+                <span className="max-w-full truncate text-[10px] font-semibold">
+                  {isAnalyzingAi ? '...' : 'ИИ'}
+                </span>
+                {aiAnalysis && !isAnalyzingAi && (
+                  <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                )}
+              </button>
+
+              {/* Slot 3 (CENTER HERO): Tactile Pro Shutter Button */}
+              <div className="flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={handleCaptureShot}
+                  aria-label="Снять кадр"
+                  title="Снять кадр"
+                  className="flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-[#F2B705] bg-[#0A0A0C] p-1 shadow-[0_0_20px_rgba(242,183,5,0.22)] transition active:scale-90"
+                >
+                  <span className="flex h-full w-full items-center justify-center rounded-full bg-[#F2B705] text-[#0A0A0C]">
+                    <Aperture className="h-5 w-5" />
+                  </span>
+                </button>
+              </div>
+
+              {/* Slot 4: Exposure & Light Coach Bottom Sheet */}
+              <button
+                type="button"
+                onClick={() => setMobileSheet('settings')}
+                className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border px-1 active:scale-95 ${
+                  practiceManual
+                    ? 'border-[#F2B705]/50 bg-[#F2B705]/12 text-[#F2B705]'
+                    : 'border-[#26262C] bg-[#141418] text-[#D4D4DC]'
+                }`}
+              >
+                <SlidersHorizontal className="h-[18px] w-[18px]" />
+                <span className="max-w-full truncate text-[10px] font-medium">Свет</span>
+              </button>
+
+              {/* Slot 5: Context-Smart (AR Poses in Portrait / Scenes in Practice / Flip Camera) */}
+              {isPortraitContext ? (
+                <button
+                  type="button"
+                  onClick={() => setMobileSheet('portrait')}
+                  className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border px-1 active:scale-95 ${
+                    showArPose
+                      ? 'border-[#F2B705]/55 bg-[#F2B705]/12 text-[#F2B705]'
+                      : 'border-[#26262C] bg-[#141418] text-[#D4D4DC]'
+                  }`}
+                >
+                  <UserRound className="h-[18px] w-[18px]" />
+                  <span className="max-w-full truncate text-[10px] font-medium">Позы</span>
+                </button>
+              ) : sourceType !== 'camera' ? (
+                <button
+                  type="button"
+                  onClick={() => setMobileSheet('scenes')}
+                  className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-[#26262C] bg-[#141418] px-1 text-[#D4D4DC] active:scale-95"
+                >
+                  <ImageIcon className="h-[18px] w-[18px] text-[#F2B705]" />
+                  <span className="max-w-full truncate text-[10px] font-medium">Сцены</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+                  className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-[#26262C] bg-[#141418] px-1 text-[#D4D4DC] active:scale-95"
+                >
+                  <SwitchCamera className="h-[18px] w-[18px]" />
+                  <span className="max-w-full truncate text-[10px] font-medium">Камера</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* DESKTOP ONLY: Primary Viewfinder Action Strip */}
+          <div className="hidden w-full min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#26262C] bg-[#141418] p-3.5 lg:flex">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 rounded-xl bg-[#0A0A0C] p-1">
                 {GUIDE_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setGuide(opt.id)}
-                    className={`min-h-[38px] rounded-lg px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    className={`min-h-[38px] rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                       guide === opt.id
                         ? 'bg-[#26262C] text-[#F2B705]'
                         : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
@@ -1054,7 +1840,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setShowTargetZone((v) => !v)}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                   showTargetZone
                     ? 'border-[#F2B705]/40 bg-[#F2B705]/10 text-[#F2B705]'
                     : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6]'
@@ -1067,7 +1853,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setShowHorizon((v) => !v)}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                   showHorizon
                     ? 'border-[#F2B705]/40 bg-[#F2B705]/10 text-[#F2B705]'
                     : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6]'
@@ -1081,7 +1867,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                 type="button"
                 onClick={() => setShowZebra((v) => !v)}
                 title="Подсветка пересветов (красный) и провалов теней (синий)"
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                   showZebra
                     ? 'border-[#FB7185]/60 bg-[#FB7185]/15 text-[#FB7185]'
                     : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
@@ -1096,7 +1882,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                   type="button"
                   onClick={handleToggleVoice}
                   title="Озвучивать подсказки голосом, не отрываясь от модели"
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                     voiceEnabled
                       ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]'
                       : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
@@ -1110,7 +1896,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleArPose(!showArPose)}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                   showArPose
                     ? 'border-[#F2B705]/60 bg-[#F2B705]/15 text-[#F2B705]'
                     : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
@@ -1121,13 +1907,12 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               </button>
             </div>
 
-            {/* Right Controls: Flip Camera, AI Analyze, Shutter */}
             <div className="flex items-center gap-2.5">
               {sourceType === 'camera' && (
                 <button
                   type="button"
                   onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#26262C] bg-[#0A0A0C] text-[#F4F4F5] transition hover:border-[#3F3F4A]"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#26262C] bg-[#0A0A0C] text-[#F4F4F5] transition hover:border-[#3F3F4A]"
                   title="Переключить камеру"
                   aria-label="Переключить камеру"
                 >
@@ -1139,27 +1924,27 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                 type="button"
                 onClick={runAiAnalysis}
                 disabled={isAnalyzingAi || !isOnline}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#F2B705]/50 bg-[#F2B705]/15 px-3.5 text-sm font-semibold text-[#F2B705] whitespace-nowrap shrink-0 transition hover:bg-[#F2B705]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#F2B705]/50 bg-[#F2B705]/15 px-3.5 text-sm font-semibold text-[#F2B705] whitespace-nowrap transition hover:bg-[#F2B705]/25 disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <Sparkles className={`h-4 w-4 ${isAnalyzingAi ? 'animate-spin' : ''}`} />
+                <Sparkles className={`h-4 w-4 shrink-0 ${isAnalyzingAi ? 'animate-spin' : ''}`} />
                 {isAnalyzingAi ? 'Анализирую...' : 'ИИ-анализ'}
               </button>
 
               <button
                 type="button"
                 onClick={handleCaptureShot}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#F2B705] px-4 text-sm font-semibold text-[#0A0A0C] whitespace-nowrap shrink-0 transition active:scale-95 hover:brightness-105"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#F2B705] px-4 text-sm font-semibold text-[#0A0A0C] whitespace-nowrap transition active:scale-95 hover:brightness-105"
                 title="Сохранить учебный кадр"
               >
-                <Aperture className="h-4 w-4" />
+                <Aperture className="h-4 w-4 shrink-0" />
                 Снять
               </button>
             </div>
           </div>
 
-          {/* Interactive Scene Picker & Reframing Controls */}
+          {/* DESKTOP ONLY: Interactive Scene Picker & Reframing Controls */}
           {sourceType !== 'camera' && (
-            <div className="rounded-2xl border border-[#26262C] bg-[#141418] p-4">
+            <div className="hidden rounded-2xl border border-[#26262C] bg-[#141418] p-4 lg:block">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-[#F4F4F5]">
@@ -1185,7 +1970,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                     <span className="font-telemetry w-9 text-right text-[#F4F4F5]">{zoom.toFixed(1)}×</span>
                   </label>
 
-                  <label className="hidden items-center gap-2 text-xs text-[#9A9AA6] sm:flex">
+                  <label className="flex items-center gap-2 text-xs text-[#9A9AA6]">
                     <span>Наклон</span>
                     <input
                       type="range"
@@ -1205,7 +1990,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
                       setZoom(1.1);
                       setHorizonDeg(0);
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#26262C] px-2.5 text-xs text-[#D4D4DC] hover:bg-[#1E1E24]"
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#26262C] px-2.5 text-xs text-[#D4D4DC] hover:bg-[#1E1E24]"
                     title="Сбросить кадрирование"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -1215,7 +2000,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               </div>
 
               {sourceType === 'scene' && (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="grid grid-cols-4 gap-2.5">
                   {TRAINING_SCENES.map((scene) => {
                     const selected = scene.id === selectedSceneId;
                     return (
@@ -1252,336 +2037,227 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
           )}
         </div>
 
-        {/* RIGHT COLUMN: Live Photography Coach & Camera Recommendations */}
-        <aside className="space-y-4 lg:col-span-4">
-          {/* Card 1: Recommended Exposure Settings */}
-          <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-5">
-            <div className="mb-3.5 flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[#F4F4F5]">Оптимальные настройки</h2>
+        {/* DESKTOP ONLY RIGHT COLUMN: Live Photography Coach & Camera Recommendations */}
+        <aside className="hidden min-w-0 space-y-4 lg:col-span-4 lg:block">
+          {renderExposureSettingsCard()}
+          {renderLightAndCompCard()}
+          {isPortraitContext && renderPortraitCoachCard(false)}
+        </aside>
+      </div>
+
+      {/* MOBILE ONLY: Overlay Bottom Sheets (Floats over bottom edge — camera viewfinder NEVER shifts!) */}
+      {mobileSheet && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/50 backdrop-blur-[1px] lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setMobileSheet(null)}
+        >
+          <div
+            className="w-full max-h-[66dvh] overflow-y-auto rounded-t-3xl border-t border-[#2E2E36] bg-[#141418] px-4 pt-2.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Drag Handle */}
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#32323C]" />
+
+            {/* Sheet Header */}
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-[#F4F4F5]">
+                {mobileSheet === 'overlays' && 'Сетка и помощники'}
+                {mobileSheet === 'settings' && 'Свет, экспозиция и разбор'}
+                {mobileSheet === 'portrait' && 'Портрет и AR-поза'}
+                {mobileSheet === 'scenes' && 'Учебные сцены и зум'}
+                {mobileSheet === 'mission' && 'Активная фото-миссия'}
+              </h2>
               <button
                 type="button"
-                onClick={() => setPracticeManual((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition ${
-                  practiceManual
-                    ? 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
-                    : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
-                }`}
+                onClick={() => setMobileSheet(null)}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] active:scale-95"
+                aria-label="Закрыть панель"
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                {practiceManual ? 'Свои крутилки' : 'Покрутить'}
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 border-b border-[#26262C] pb-4">
-              <div className="rounded-xl bg-[#0D0D11] p-3">
-                <div className="text-[11px] text-[#9A9AA6]">Диафрагма</div>
-                <div className="mt-1 font-telemetry text-lg font-semibold text-[#F2B705]">{displayAperture}</div>
-              </div>
-              <div className="rounded-xl bg-[#0D0D11] p-3">
-                <div className="text-[11px] text-[#9A9AA6]">Выдержка</div>
-                <div className="mt-1 font-telemetry text-lg font-semibold text-[#F4F4F5]">{displayShutter}</div>
-              </div>
-              <div className="rounded-xl bg-[#0D0D11] p-3">
-                <div className="text-[11px] text-[#9A9AA6]">Чувствит.</div>
-                <div className="mt-1 font-telemetry text-base font-semibold text-[#F4F4F5]">{displayIso}</div>
-              </div>
-            </div>
-
-            {practiceManual && (
-              <div className="space-y-3 border-b border-[#26262C] py-4">
+            {/* Sheet 1: Grids & Overlays */}
+            {mobileSheet === 'overlays' && (
+              <div className="space-y-4">
                 <div>
-                  <div className="mb-1 flex justify-between text-xs">
-                    <span className="text-[#9A9AA6]">Диафрагма (размытие фона)</span>
-                    <span className="font-telemetry text-[#F2B705]">{APERTURE_STOPS[apertureIdx]}</span>
+                  <div className="mb-2 text-xs font-medium text-[#9A9AA6]">Сетка композиции</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {GUIDE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setGuide(opt.id)}
+                        className={`min-h-[42px] rounded-xl border px-2 text-xs font-medium transition ${
+                          guide === opt.id
+                            ? 'border-[#F2B705] bg-[#F2B705]/15 text-[#F2B705]'
+                            : 'border-[#26262C] bg-[#0D0D11] text-[#D4D4DC]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    {guide === 'golden' && (
+                      <button
+                        type="button"
+                        onClick={() => setFlipGolden((v) => !v)}
+                        className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition ${
+                          flipGolden
+                            ? 'border-[#F2B705] bg-[#F2B705]/15 text-[#F2B705]'
+                            : 'border-[#26262C] bg-[#0D0D11] text-[#D4D4DC]'
+                        }`}
+                      >
+                        <FlipHorizontal2 className="h-3.5 w-3.5" />
+                        Отразить
+                      </button>
+                    )}
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={APERTURE_STOPS.length - 1}
-                    value={apertureIdx}
-                    onChange={(e) => setApertureIdx(Number(e.target.value))}
-                    className="camera-dial w-full"
-                  />
                 </div>
+
                 <div>
-                  <div className="mb-1 flex justify-between text-xs">
-                    <span className="text-[#9A9AA6]">Выдержка (заморозка движения)</span>
-                    <span className="font-telemetry text-[#F4F4F5]">{SHUTTER_STOPS[shutterIdx]}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={SHUTTER_STOPS.length - 1}
-                    value={shutterIdx}
-                    onChange={(e) => setShutterIdx(Number(e.target.value))}
-                    className="camera-dial w-full"
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex justify-between text-xs">
-                    <span className="text-[#9A9AA6]">ISO (яркость в темноте)</span>
-                    <span className="font-telemetry text-[#F4F4F5]">{ISO_STOPS[isoIdx]}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={ISO_STOPS.length - 1}
-                    value={isoIdx}
-                    onChange={(e) => setIsoIdx(Number(e.target.value))}
-                    className="camera-dial w-full"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="mt-3.5 space-y-2 text-sm">
-              <div className="flex items-center justify-between text-xs text-[#9A9AA6]">
-                <span>Оптика · {displayFocal}</span>
-                <span>
-                  {aiAnalysis?.cameraSettings.whiteBalance ??
-                    (metrics ? `${metrics.colorTempK}K · ${metrics.warmthLabel}` : '5200K · Дневной')}
-                </span>
-              </div>
-              <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
-                {aiAnalysis?.cameraSettings.reason ??
-                  metrics?.settingsReason ??
-                  'Подбираем экспозицию под освещённость сцены...'}
-              </p>
-            </div>
-          </section>
-
-          {/* Card 2: Composition & Lighting Live Feedback + Auto AI toggle */}
-          <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[#F4F4F5]">Свет и композиция</h2>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#9A9AA6]">
-                <input
-                  type="checkbox"
-                  checked={autoAiEnabled}
-                  disabled={!isOnline}
-                  onChange={(e) => setAutoAiEnabled(e.target.checked)}
-                  className="h-4 w-4 accent-[#F2B705]"
-                />
-                <span>Авто ИИ (6 с)</span>
-              </label>
-            </div>
-
-            {!isOnline && (
-              <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#2E2E36] bg-[#0D0D11] px-3 py-2 text-xs text-[#D4D4DC]">
-                <WifiOff className="h-4 w-4 shrink-0 text-[#F2B705]" />
-                <span>Офлайн-режим: работает локальный анализ света, зебра, голос и сетка.</span>
-              </div>
-            )}
-
-            {aiError && (
-              <div className="mb-3 rounded-xl border border-[#E11D48]/35 bg-[#E11D48]/10 px-3 py-2 text-xs text-[#FCA5A5]">
-                {aiError}
-              </div>
-            )}
-
-            <div className="space-y-3.5">
-              <div>
-                <div className="mb-1 flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-[#F4F4F5]">
-                    <Sun className="h-3.5 w-3.5 text-[#F2B705]" />
-                    Освещение
-                  </span>
-                  <span
-                    className={`font-medium ${
-                      metrics?.lightingStatus === 'optimal'
-                        ? 'text-[#10B981]'
-                        : metrics?.lightingStatus === 'overexposed'
-                          ? 'text-[#FB7185]'
-                          : 'text-[#F2B705]'
-                    }`}
-                  >
-                    {metrics?.lightingStatusLabel ?? 'Замер...'}
-                  </span>
-                </div>
-                <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
-                  {aiAnalysis?.lightingAdvice ?? metrics?.liveLightingTip ?? activeScene.lightingSummary}
-                </p>
-              </div>
-
-              <div className="h-px bg-[#26262C]" />
-
-              <div>
-                <div className="mb-1 flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-[#F4F4F5]">
-                    <ScanEye className="h-3.5 w-3.5 text-[#F2B705]" />
-                    Композиция
-                  </span>
-                  <span className="text-[#9A9AA6]">
-                    {aiAnalysis?.subjectSummary ??
-                      (metrics?.isAlignedToTarget ? 'Точное попадание' : 'Скорректируйте кадр')}
-                  </span>
-                </div>
-                <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
-                  {aiAnalysis?.compositionAdvice ?? metrics?.liveCompositionTip}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Card 3: Portrait & AR Pose Coaching */}
-          {isPortraitContext && (
-            <section className="rounded-2xl border border-[#F2B705]/35 bg-[#141418] p-5">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-[#F2B705]" />
-                  <h2 className="text-base font-semibold text-[#F4F4F5]">Портрет и AR-поза</h2>
-                </div>
-                <div className="flex items-center gap-2">
-                  {speechAvailable && (
+                  <div className="mb-2 text-xs font-medium text-[#9A9AA6]">Визуальные и голосовые помощники</div>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={handleSpeakModelDirection}
-                      title="Озвучить подсказку позы и эмоции вслух для модели"
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#26262C] bg-[#0D0D11] px-2 text-xs text-[#D4D4DC] hover:border-[#F2B705]/50 hover:text-[#F2B705]"
+                      onClick={() => setShowTargetZone((v) => !v)}
+                      className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition ${
+                        showTargetZone
+                          ? 'border-[#F2B705]/60 bg-[#F2B705]/15 text-[#F2B705]'
+                          : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6]'
+                      }`}
                     >
-                      <Volume2 className="h-3.5 w-3.5" />
-                      Модели
+                      <Focus className="h-4 w-4 shrink-0" />
+                      Целевая зона
                     </button>
-                  )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowHorizon((v) => !v)}
+                      className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition ${
+                        showHorizon
+                          ? 'border-[#F2B705]/60 bg-[#F2B705]/15 text-[#F2B705]'
+                          : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6]'
+                      }`}
+                    >
+                      <Grid3X3 className="h-4 w-4 shrink-0" />
+                      Горизонт
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowZebra((v) => !v)}
+                      className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition ${
+                        showZebra
+                          ? 'border-[#FB7185]/60 bg-[#FB7185]/15 text-[#FB7185]'
+                          : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6]'
+                      }`}
+                    >
+                      <Contrast className="h-4 w-4 shrink-0" />
+                      Зебра света
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleArPose(!showArPose)}
+                      className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition ${
+                        showArPose
+                          ? 'border-[#F2B705]/60 bg-[#F2B705]/15 text-[#F2B705]'
+                          : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6]'
+                      }`}
+                    >
+                      <UserRound className="h-4 w-4 shrink-0" />
+                      AR-силуэт
+                    </button>
+
+                    {speechAvailable && (
+                      <button
+                        type="button"
+                        onClick={handleToggleVoice}
+                        className={`col-span-2 inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition ${
+                          voiceEnabled
+                            ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]'
+                            : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6]'
+                        }`}
+                      >
+                        {voiceEnabled ? <Volume2 className="h-4 w-4 shrink-0" /> : <VolumeX className="h-4 w-4 shrink-0" />}
+                        {voiceEnabled ? 'Голосовой тренер включён' : 'Включить голосовой тренер'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Sheet 2: Exposure Settings & Light/Composition Coach */}
+            {mobileSheet === 'settings' && (
+              <div className="space-y-3.5">
+                {renderExposureSettingsCard()}
+                {renderLightAndCompCard()}
+              </div>
+            )}
+
+            {/* Sheet 3: Portrait & AR Pose */}
+            {mobileSheet === 'portrait' && renderPortraitCoachCard(true)}
+
+            {/* Sheet 4: Training Scenes & Zoom/Tilt */}
+            {mobileSheet === 'scenes' && renderScenesAndReframingContent(true)}
+
+            {/* Sheet 5: Active Mission Checklist */}
+            {mobileSheet === 'mission' && activeMission && missionChecks && (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-[#F2B705]/40 bg-[#0D0D11] p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#F2B705]">
+                    <Target className="h-4 w-4 shrink-0" />
+                    <span>{activeMission.title}</span>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#9A9AA6]">{activeMission.subtitle}</p>
+                  <div className="mt-3 space-y-2 border-t border-[#26262C] pt-3">
+                    {missionChecks.items.map((item) => (
+                      <div
+                        key={item.label}
+                        className={`flex items-center gap-2 text-xs ${
+                          item.ok ? 'font-medium text-[#10B981]' : 'text-[#D4D4DC]'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="text-center text-xs font-medium text-[#F4F4F5]">
+                  {missionChecks.allReady
+                    ? 'Все условия выполнены — закройте панель и нажмите «Снять»!'
+                    : 'Выполните условия в кадре и нажмите кнопку затвора.'}
+                </p>
+
+                <div className="flex gap-2.5">
                   <button
                     type="button"
-                    onClick={onJumpToPortraitLibrary}
-                    className="text-xs font-medium text-[#F2B705] hover:underline"
+                    onClick={() => {
+                      onClearMission();
+                      setMobileSheet(null);
+                    }}
+                    className="min-h-[44px] flex-1 rounded-xl border border-[#26262C] bg-[#0D0D11] text-xs font-medium text-[#9A9AA6]"
                   >
-                    Все 9 поз →
+                    Скрыть миссию
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileSheet(null)}
+                    className="min-h-[44px] flex-1 rounded-xl bg-[#F2B705] text-xs font-semibold text-[#0A0A0C]"
+                  >
+                    К съёмке
                   </button>
                 </div>
               </div>
-
-              {/* Scrollable / Compact AR Pose selector (all 9 poses) */}
-              <div className="mb-4 grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
-                {PORTRAIT_POSES.map((pose) => {
-                  const active = pose.id === activePose.id && showArPose;
-                  return (
-                    <button
-                      key={pose.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectPose(pose.id);
-                        onToggleArPose(true);
-                      }}
-                      className={`min-h-[38px] rounded-xl border px-2.5 py-1.5 text-left text-xs font-medium transition ${
-                        active
-                          ? 'border-[#F2B705] bg-[#F2B705]/15 text-[#F4F4F5]'
-                          : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6] hover:border-[#3A3A44] hover:text-[#F4F4F5]'
-                      }`}
-                    >
-                      <div className="truncate">{pose.name}</div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* AR Overlay fine-tuning controls */}
-              {showArPose && (
-                <div className="mb-4 space-y-2.5 rounded-xl bg-[#0D0D11] p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#9A9AA6]">Прозрачность AR</span>
-                    <input
-                      type="range"
-                      min="0.15"
-                      max="0.9"
-                      step="0.05"
-                      value={arOpacity}
-                      onChange={(e) => setArOpacity(Number(e.target.value))}
-                      className="camera-dial w-28"
-                    />
-                    <span className="font-telemetry w-9 text-right text-xs text-[#F4F4F5]">
-                      {Math.round(arOpacity * 100)}%
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#9A9AA6]">Масштаб позы</span>
-                    <input
-                      type="range"
-                      min="0.8"
-                      max="1.25"
-                      step="0.05"
-                      value={arScale}
-                      onChange={(e) => setArScale(Number(e.target.value))}
-                      className="camera-dial w-28"
-                    />
-                    <span className="font-telemetry w-9 text-right text-xs text-[#F4F4F5]">
-                      {Math.round(arScale * 100)}%
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setArMirrored((m) => !m)}
-                      className={`inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition ${
-                        arMirrored
-                          ? 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
-                          : 'border-[#26262C] bg-[#141418] text-[#D4D4DC]'
-                      }`}
-                    >
-                      <FlipHorizontal2 className="h-3.5 w-3.5" />
-                      Отзеркалить
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowArCues((c) => !c)}
-                      className={`inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition ${
-                        showArCues
-                          ? 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
-                          : 'border-[#26262C] bg-[#141418] text-[#D4D4DC]'
-                      }`}
-                    >
-                      Подписи линий
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Structured Portrait Recommendations */}
-              <dl className="space-y-3 text-[13px]">
-                <div>
-                  <dt className="text-xs font-semibold text-[#F2B705]">Ракурс лица</dt>
-                  <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
-                    {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.angle
-                      ? aiAnalysis.portraitAdvice.angle
-                      : activePose.angleTip}
-                  </dd>
-                </div>
-                <div className="h-px bg-[#26262C]" />
-                <div>
-                  <dt className="text-xs font-semibold text-[#F2B705]">Освещение лица</dt>
-                  <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
-                    {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.faceLighting
-                      ? aiAnalysis.portraitAdvice.faceLighting
-                      : activePose.lightingTip}
-                  </dd>
-                </div>
-                <div className="h-px bg-[#26262C]" />
-                <div>
-                  <dt className="text-xs font-semibold text-[#F2B705]">Поза и осанка</dt>
-                  <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
-                    {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.pose
-                      ? aiAnalysis.portraitAdvice.pose
-                      : activePose.poseTip}
-                  </dd>
-                </div>
-                <div className="h-px bg-[#26262C]" />
-                <div>
-                  <dt className="text-xs font-semibold text-[#F2B705]">Выражение лица</dt>
-                  <dd className="mt-0.5 leading-relaxed text-[#D4D4DC]">
-                    {aiAnalysis?.isHumanDetected && aiAnalysis.portraitAdvice.expression
-                      ? aiAnalysis.portraitAdvice.expression
-                      : activePose.expressionTip}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          )}
-        </aside>
-      </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

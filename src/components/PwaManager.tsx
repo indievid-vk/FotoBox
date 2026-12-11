@@ -22,7 +22,7 @@ export const PWAInstallButton: React.FC = () => {
         type="button"
         onClick={install}
         disabled={isInstalling}
-        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#F2B705] px-3.5 text-xs font-semibold text-[#0A0A0C] whitespace-nowrap shrink-0 transition hover:brightness-105 disabled:opacity-60"
+        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#F2B705] px-2.5 text-xs font-semibold text-[#0A0A0C] whitespace-nowrap shrink-0 transition hover:brightness-105 disabled:opacity-60 sm:min-h-[40px] sm:gap-2 sm:px-3.5"
       >
         <Download className="h-3.5 w-3.5" />
         {isInstalling ? 'Установка...' : 'Установить'}
@@ -36,7 +36,7 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#F2B705]/45 bg-[#F2B705]/10 px-3 text-xs font-semibold text-[#F2B705] whitespace-nowrap shrink-0 transition hover:bg-[#F2B705]/20"
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#F2B705]/45 bg-[#F2B705]/10 px-2.5 text-xs font-semibold text-[#F2B705] whitespace-nowrap shrink-0 transition hover:bg-[#F2B705]/20 sm:min-h-[40px] sm:px-3"
         >
           <Download className="h-3.5 w-3.5" />
           На экран
@@ -112,25 +112,24 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed bottom-20 left-4 z-40 flex items-center gap-2 rounded-xl border border-[#F2B705]/40 bg-[#141418]/95 px-3.5 py-2 text-xs font-medium text-[#F4F4F5] shadow-lg backdrop-blur-md lg:bottom-6"
+      className="pointer-events-none fixed top-13 right-3 left-3 z-40 flex items-center gap-2 rounded-xl border border-[#F2B705]/40 bg-[#141418]/92 px-3 py-1.5 text-[11px] font-medium text-[#F4F4F5] shadow-lg backdrop-blur-md sm:right-auto sm:max-w-md lg:top-auto lg:bottom-6 lg:left-4 lg:px-3.5 lg:py-2 lg:text-xs"
     >
-      <WifiOff className="h-4 w-4 text-[#F2B705]" />
-      <span>Офлайн-режим — видоискатель, сетки и AR-позы работают автономно</span>
+      <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#F2B705] lg:h-4 lg:w-4" />
+      <span className="truncate leading-snug">Офлайн-режим: видоискатель, сетки и AR-позы работают автономно</span>
     </div>
   );
 };
 
 export const PwaManager: React.FC = () => {
   const isOnline = useOnlineStatus();
-  const { isInstallable, isInstalled, isIOS, isInstalling, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isInstalling, install } = usePWAInstall();
 
   // Priority 1: Update popup (strictly online-guarded)
   const [showUpdatePopup, setShowUpdatePopup] = useState(false);
   // Priority 2: Welcome popup on first standalone launch
   const [showWelcomePopup, setShowWelcomePopup] = useState(false);
-  // Priority 3: Android delayed install modal / iOS floating sheet
+  // Priority 3: Android delayed install modal
   const [showInstallModal, setShowInstallModal] = useState(false);
-  const [showIOSFabSheet, setShowIOSFabSheet] = useState(false);
 
   const {
     needRefresh: [needRefresh],
@@ -253,19 +252,6 @@ export const PwaManager: React.FC = () => {
   return (
     <>
       <OfflineIndicator />
-
-      {/* iOS Floating Install FAB (only on iOS Safari outside standalone) */}
-      {isIOS && !isInstalled && (
-        <button
-          type="button"
-          onClick={() => setShowIOSFabSheet(true)}
-          className="fixed right-4 bottom-24 z-40 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#F2B705] px-4 py-2 text-xs font-semibold text-[#0A0A0C] shadow-lg lg:hidden"
-        >
-          <Download className="h-4 w-4" />
-          Установить
-        </button>
-      )}
-      {showIOSFabSheet && <IOSInstallSheet onClose={() => setShowIOSFabSheet(false)} />}
 
       {/* Priority 1: Update Available Modal */}
       {showUpdatePopup && isOnline && (

@@ -50,6 +50,8 @@ export interface TrainingScene {
   lightingSummary: string;
 }
 
+export type SubjectPresence = 'none' | 'empty-zone' | 'off-target' | 'cluttered' | 'focused';
+
 export interface OpticalMetrics {
   avgLuminance: number; // 0-255
   contrast: number; // 0-100
@@ -57,8 +59,8 @@ export interface OpticalMetrics {
   shadowClipPct: number; // 0-100
   colorTempK: number; // 2800-7500
   warmthLabel: string;
-  balanceX: number; // 0-100 visual center of mass X
-  balanceY: number; // 0-100 visual center of mass Y
+  balanceX: number; // 0-100 strongest focal cluster X
+  balanceY: number; // 0-100 strongest focal cluster Y
   histogram: number[]; // 16 bins normalized 0-100
   evDelta: number; // -2.0 to +2.0
   lightingStatus: 'optimal' | 'underexposed' | 'overexposed' | 'high-contrast';
@@ -70,11 +72,16 @@ export interface OpticalMetrics {
   settingsReason: string;
   liveCompositionTip: string;
   liveLightingTip: string;
+  subjectPresence: SubjectPresence;
+  statusBadge: string;
+  isHorizonLevel: boolean;
   isAlignedToTarget: boolean;
 }
 
 export interface AiFrameAnalysis {
   isHumanDetected: boolean;
+  hasClearSubject: boolean;
+  isCompositionGood: boolean;
   subjectSummary: string;
   recommendedGuide: GuideType;
   recommendedPoseId: string;

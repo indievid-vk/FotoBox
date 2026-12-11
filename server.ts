@@ -34,11 +34,22 @@ const ANALYSIS_RESPONSE_SCHEMA = {
   properties: {
     isHumanDetected: {
       type: Type.BOOLEAN,
-      description: 'True if a person or human face is present in the frame.',
+      description: 'True ONLY if a real person or human face is clearly visible in the frame.',
+    },
+    hasClearSubject: {
+      type: Type.BOOLEAN,
+      description:
+        'True ONLY if there is a clear, identifiable main subject/object/person in the frame. False if the frame shows an empty floor, blank wall, ceiling, blurry surface, or random clutter with no clear subject.',
+    },
+    isCompositionGood: {
+      type: Type.BOOLEAN,
+      description:
+        'True ONLY if BOTH a clear subject exists in a strong compositional position AND the horizon/vertical lines are level (not tilted). Must be false if frame is empty, cluttered, or tilted.',
     },
     subjectSummary: {
       type: Type.STRING,
-      description: 'Short 3-6 word description of the primary subject in Russian.',
+      description:
+        'Short 2-5 word truthful description of what is actually in the frame in Russian (e.g. "Пустой пол без объекта", "Ваза у правого края", "Портрет у окна").',
     },
     recommendedGuide: {
       type: Type.STRING,
@@ -97,6 +108,8 @@ const ANALYSIS_RESPONSE_SCHEMA = {
   },
   required: [
     'isHumanDetected',
+    'hasClearSubject',
+    'isCompositionGood',
     'subjectSummary',
     'recommendedGuide',
     'recommendedPoseId',
@@ -132,25 +145,34 @@ async function startServer() {
           : 'image/jpeg';
 
       const safeMode = typeof mode === 'string' && VALID_MODES.has(mode) ? mode : 'auto';
+      const horizonNote =
+        metrics && typeof metrics.horizonDeg === 'number' && Math.abs(metrics.horizonDeg) > 2
+          ? `ВНИМАНИЕ: датчик камеры фиксирует завал горизонта ${metrics.horizonDeg.toFixed(1)}°.`
+          : '';
+
       const luminanceNote =
         metrics && typeof metrics.avgLuminance === 'number'
           ? `Измеренная яркость кадра: ${Math.round(metrics.avgLuminance)}/255, контраст: ${Math.round(
               metrics.contrast ?? 0
-            )}, смещение центра тяжести: x=${Math.round(metrics.balanceX ?? 50)}%.`
-          : '';
+            )}. ${horizonNote}`
+          : horizonNote;
 
       const ai = getGeminiClient();
 
       const prompt = [
-        'Ты — опытный преподаватель фотографии и режиссёр-постановщик, который помогает фотографу-новичку прямо во время съёмки.',
+        'Ты — честный и требовательный преподаватель фотографии, который обучает новичка прямо во время съёмки.',
         `Выбранный режим съёмки: ${safeMode}. ${luminanceNote}`,
-        'Проанализируй прикреплённый кадр из видоискателя.',
-        '1) Определи, есть ли человек в кадре (isHumanDetected).',
-        '2) Подбери оптимальную сетку композиции (thirds, golden, diagonals или center) и укажи точную целевую зону (subjectTarget x,y,width,height в процентах 0-100), где лучше всего расположить объект или глаза модели.',
-        '3) Дай конкретные настройки камеры (выдержка, диафрагма, ISO, фокусное расстояние, баланс белого) с простым объяснением для новичка.',
-        '4) Если в кадре человек или выбран портретный режим — дай точные советы по самому выигрышному ракурсу, освещению лица (Рембрандт, петлевой, мягкий свет от окна и т.д.), позе (плечи, подбородок, руки) и выражению лица, и выбери подходящую AR-позу из списка: rembrandt-34, window-profile, confident-business, walking-street, closeup-eyes, seated-cafe, couple-portrait, full-body-standing, child-eye-level.',
-        'Если человека в кадре нет, в полях portraitAdvice кратко укажи, как применить аналогичный свет, если в эту сцену встанет человек.',
-        'Пиши строго на русском языке, кратко, чётко, без воды и без вводных фраз.',
+        'СТРОГИЕ ПРАВИЛА ПРОТИВ ГАЛЛЮЦИНАЦИЙ:',
+        '- Описывай ТОЛЬКО то, что реально присутствует на снимке. Категорически запрещено хвалить пустой, случайный или кривой кадр.',
+        '- Если в кадре пустой пол, стена, потолок, расфокус или нет явного главного объекта — честно ставь hasClearSubject=false, isCompositionGood=false и прямо скажи в subjectSummary и quickAction, что главного объекта в кадре нет.',
+        '- Если горизонт или вертикали заметно завалены (визуально на фото или по датчику наклона > 2°) — ставь isCompositionGood=false и первым делом укажи выровнять горизонт.',
+        '- Если объект обрезан у края кадра или в кадре мешающий мусор по краям — честно укажи это.',
+        'Задачи:',
+        '1) Определи isHumanDetected, hasClearSubject и isCompositionGood.',
+        '2) Подбери сетку композиции (thirds, golden, diagonals или center) и целевую зону (subjectTarget x,y,width,height в 0-100), КУДА лучше поставить объект.',
+        '3) Дай конкретные настройки камеры (выдержка, диафрагма, ISO, фокусное расстояние, баланс белого) с простым объяснением.',
+        '4) Если в кадре реальный человек — дай советы по ракурсу, освещению лица, позе и выражению и выбери AR-позу из списка: rembrandt-34, window-profile, confident-business, walking-street, closeup-eyes, seated-cafe, couple-portrait, full-body-standing, child-eye-level. Если человека нет, в portraitAdvice кратко опиши, как использовать свет этой сцены для портрета, а recommendedPoseId оставь пустой строкой.',
+        'Пиши строго на русском языке, кратко, честно и обучающе, без воды.',
       ].join('\n');
 
       const response = await ai.models.generateContent({
@@ -263,11 +285,12 @@ async function startServer() {
       };
 
       const prompt = [
-        `Ты — фоторедактор и преподаватель фотографии. Разбери готовый снимок новичка (режим: ${safeMode}).`,
-        '1) Предложи оптимальную рамку кадрирования (recommendedCrop: x, y, width, height в процентах 0–100), которая улучшит баланс, уберёт лишнее по краям и поставит главный акцент сильнее. Следи, чтобы x+width <= 100 и y+height <= 100.',
-        '2) Назови 1–3 отвлекающих элемента на фоне или у краёв кадра (если фон чистый — так и отметь).',
-        '3) Дай 2–3 конкретные практические правки для следующего дубля и 1–2 сильные стороны снимка.',
-        'Пиши строго на русском языке, кратко и дружелюбно.',
+        `Ты — честный фоторедактор и преподаватель фотографии. Разбери готовый снимок новичка (режим: ${safeMode}).`,
+        'Не выдумывай достоинства, которых нет на фото: если в кадре нет главного объекта, завален горизонт или сильный расфокус — честно укажи это.',
+        '1) Предложи оптимальную рамку кадрирования (recommendedCrop: x, y, width, height в процентах 0–100), которая улучшит баланс, уберёт лишнее по краям и усилит главный акцент. Следи, чтобы x+width <= 100 и y+height <= 100.',
+        '2) Назови 1–3 реальных отвлекающих элемента на фоне или у краёв кадра (или честно отметь, если фон чистый).',
+        '3) Дай 2–3 конкретные практические правки для следующего дубля и 1–2 реальные сильные стороны снимка (если кадр технический/пустой — укажи, что стоит переснять с явным объектом).',
+        'Пиши строго на русском языке, кратко, честно и конструктивно.',
       ].join('\n');
 
       const response = await ai.models.generateContent({

@@ -125,14 +125,14 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] space-y-12 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1320px] space-y-10 px-3.5 py-6 sm:space-y-12 sm:px-6 sm:py-8 lg:px-8">
       {/* Header */}
       <div className="max-w-2xl">
         <p className="text-sm font-medium text-[#F2B705]">Режиссура портрета</p>
-        <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-[#F4F4F5] [text-wrap:balance] sm:text-4xl">
+        <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[#F4F4F5] [text-wrap:balance] sm:text-4xl">
           AR-позы и схемы освещения лица
         </h1>
-        <p className="mt-3 text-[15px] leading-relaxed text-[#9A9AA6]">
+        <p className="mt-2.5 text-sm leading-relaxed text-[#9A9AA6] sm:mt-3 sm:text-[15px]">
           Сравнивайте живой фото-референс с полупрозрачным AR-силуэтом и открывайте любую позу прямо поверх
           камеры — для портретов, пар, съёмки в полный рост и детей.
         </p>
@@ -142,7 +142,7 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
       <section aria-labelledby="ar-poses-heading">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 id="ar-poses-heading" className="text-xl font-semibold text-[#F4F4F5]">
+            <h2 id="ar-poses-heading" className="text-lg font-semibold text-[#F4F4F5] sm:text-xl">
               Библиотека AR-поз и фото-примеров
             </h2>
             <p className="mt-0.5 text-xs text-[#9A9AA6]">
@@ -150,31 +150,31 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full sm:w-auto">
             {/* Global Photo vs AR toggle */}
-            <div className="inline-flex rounded-xl border border-[#26262C] bg-[#141418] p-1">
+            <div className="flex w-full rounded-xl border border-[#26262C] bg-[#141418] p-1 sm:inline-flex sm:w-auto">
               <button
                 type="button"
                 onClick={() => handleGlobalPreviewSwitch('photo')}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition ${
+                className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
                   globalPreviewMode === 'photo'
                     ? 'bg-[#26262C] text-[#F2B705]'
                     : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
                 }`}
               >
-                <ImageIcon className="h-3.5 w-3.5" />
+                <ImageIcon className="h-3.5 w-3.5 shrink-0" />
                 Живой пример
               </button>
               <button
                 type="button"
                 onClick={() => handleGlobalPreviewSwitch('ar')}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition ${
+                className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
                   globalPreviewMode === 'ar'
                     ? 'bg-[#26262C] text-[#F2B705]'
                     : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
                 }`}
               >
-                <Layers className="h-3.5 w-3.5" />
+                <Layers className="h-3.5 w-3.5 shrink-0" />
                 AR-контур
               </button>
             </div>
@@ -308,11 +308,11 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
       {/* Interactive Top-Down + Real Portrait Lighting Schemes Studio */}
       <section
         aria-labelledby="lighting-schemes-heading"
-        className="rounded-2xl border border-[#26262C] bg-[#141418] p-6 sm:p-8"
+        className="rounded-2xl border border-[#26262C] bg-[#141418] p-4 sm:p-8"
       >
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div className="max-w-2xl">
-            <h2 id="lighting-schemes-heading" className="text-2xl font-semibold text-[#F4F4F5]">
+        <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0 max-w-2xl">
+            <h2 id="lighting-schemes-heading" className="text-xl font-semibold text-[#F4F4F5] sm:text-2xl">
               Интерактивные схемы освещения лица
             </h2>
             <p className="mt-1.5 text-sm text-[#9A9AA6]">
@@ -334,13 +334,13 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
         </div>
 
         {/* Scheme Selector Tabs */}
-        <div className="mb-6 flex flex-wrap gap-2">
+        <div className="mb-5 flex flex-wrap gap-2 sm:mb-6">
           {PORTRAIT_LIGHTING_SCHEMES.map((scheme) => (
             <button
               key={scheme.id}
               type="button"
               onClick={() => setSelectedSchemeId(scheme.id)}
-              className={`min-h-[40px] rounded-xl border px-3.5 text-sm font-medium whitespace-nowrap transition ${
+              className={`min-h-[40px] rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition sm:px-3.5 sm:text-sm ${
                 scheme.id === selectedScheme.id
                   ? 'border-[#F2B705] bg-[#F2B705] text-[#0A0A0C]'
                   : 'border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] hover:border-[#3A3A44]'
@@ -351,10 +351,10 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
           ))}
         </div>
 
-        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+        <div className="grid grid-cols-1 items-start gap-6 sm:gap-8 lg:grid-cols-12">
           {/* LEFT: Accurate Top-Down Floorplan + Real Portrait Photo Preview */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 lg:col-span-7">
-            <div className="flex flex-col rounded-2xl border border-[#26262C] bg-[#0A0A0C] p-4 sm:col-span-7">
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-12 lg:col-span-7">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-[#26262C] bg-[#0A0A0C] p-3.5 sm:col-span-7 sm:p-4">
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-semibold text-[#F4F4F5]">План расстановки (вид сверху)</span>
                 <span className="font-telemetry text-[#F2B705]">
@@ -561,7 +561,7 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-col items-center justify-between rounded-2xl border border-[#26262C] bg-[#0A0A0C] p-4 sm:col-span-5">
+            <div className="flex min-w-0 flex-col items-center justify-between rounded-2xl border border-[#26262C] bg-[#0A0A0C] p-4 sm:col-span-5">
               <div className="w-full text-center">
                 <div className="text-xs font-semibold text-[#F4F4F5]">Результат на лице</div>
                 <div className="mt-0.5 text-[11px] text-[#9A9AA6]">Как увидит камера</div>
@@ -578,7 +578,7 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
           </div>
 
           {/* RIGHT: Lighting Scheme Playbook */}
-          <div className="space-y-4 lg:col-span-5">
+          <div className="min-w-0 space-y-4 lg:col-span-5">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#F2B705]">
               <Sun className="h-4 w-4 shrink-0" />
               <span>
@@ -610,7 +610,7 @@ export const PortraitLibraryView: React.FC<PortraitLibraryViewProps> = ({
             <button
               type="button"
               onClick={() => onLaunchPoseInAr(activePoseId)}
-              className="mt-2 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#F2B705]/50 bg-[#F2B705]/10 px-4 py-2 text-sm font-semibold text-[#F2B705] transition hover:bg-[#F2B705]/20"
+              className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#F2B705]/50 bg-[#F2B705]/10 px-4 py-2 text-sm font-semibold text-[#F2B705] transition hover:bg-[#F2B705]/20 sm:w-auto"
             >
               Отработать в видоискателе
               <ArrowRight className="h-4 w-4" />

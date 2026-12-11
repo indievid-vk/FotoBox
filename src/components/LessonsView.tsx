@@ -67,28 +67,28 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
           : 'Первый шаг';
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] space-y-12 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1320px] space-y-10 px-3.5 py-6 sm:space-y-12 sm:px-6 sm:py-8 lg:px-8">
       {/* Header */}
       <div className="max-w-2xl">
         <p className="text-sm font-medium text-[#F2B705]">Обучение на практике</p>
-        <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-[#F4F4F5] [text-wrap:balance] sm:text-4xl">
+        <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[#F4F4F5] [text-wrap:balance] sm:text-4xl">
           Фото-миссии, экспозиция и законы кадра
         </h1>
-        <p className="mt-3 text-[15px] leading-relaxed text-[#9A9AA6]">
+        <p className="mt-2.5 text-sm leading-relaxed text-[#9A9AA6] sm:mt-3 sm:text-[15px]">
           Проходите короткие задания прямо в видоискателе, закрепляйте треугольник экспозиции и сохраняйте
           прогресс локально на устройстве — полностью офлайн.
         </p>
       </div>
 
       {/* SECTION 1: Practical Photo Missions & Local Skill Progress Tracker */}
-      <section aria-labelledby="missions-heading" className="rounded-2xl border border-[#26262C] bg-[#141418] p-6 sm:p-8">
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+      <section aria-labelledby="missions-heading" className="rounded-2xl border border-[#26262C] bg-[#141418] p-4 sm:p-8">
+        <div className="mb-5 flex flex-col gap-4 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-medium text-[#F2B705]">
-              <Award className="h-4 w-4" />
+              <Award className="h-4 w-4 shrink-0" />
               <span>Уровень: {skillRank}</span>
             </div>
-            <h2 id="missions-heading" className="mt-1 text-2xl font-semibold text-[#F4F4F5]">
+            <h2 id="missions-heading" className="mt-1 text-xl font-semibold text-[#F4F4F5] sm:text-2xl">
               Практические фото-миссии
             </h2>
             <p className="mt-1 text-sm text-[#9A9AA6]">
@@ -167,16 +167,16 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
       </section>
 
       {/* SECTION 2: Interactive Exposure Triangle Simulator */}
-      <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-6 sm:p-8">
-        <div className="mb-6 max-w-2xl">
-          <h2 className="text-2xl font-semibold text-[#F4F4F5]">Тренажёр треугольника экспозиции</h2>
+      <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-4 sm:p-8">
+        <div className="mb-5 max-w-2xl sm:mb-6">
+          <h2 className="text-xl font-semibold text-[#F4F4F5] sm:text-2xl">Тренажёр треугольника экспозиции</h2>
           <p className="mt-1 text-sm text-[#9A9AA6]">
             Покрутите диафрагму, выдержку и ISO — картинка мгновенно покажет размытие фона, смаз движения и зерно.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
-          <div className="space-y-3 lg:col-span-6">
+        <div className="grid grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-12 lg:items-center">
+          <div className="min-w-0 space-y-3 lg:col-span-6">
             <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#26262C] bg-[#0A0A0C]">
               <img
                 src={TRAINING_SCENES[1].imageUrl}
@@ -224,9 +224,9 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#26262C] bg-[#0D0D11] px-4 py-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#9A9AA6]">Экспонометр</span>
+            <div className="rounded-xl border border-[#26262C] bg-[#0D0D11] px-3.5 py-3 sm:px-4">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+                <span className="shrink-0 text-[#9A9AA6]">Экспонометр</span>
                 <span className={`font-medium ${evDiagnosis.color}`}>{evDiagnosis.label}</span>
               </div>
               <div className="mt-2.5 flex items-center justify-between font-telemetry text-[11px] text-[#9A9AA6]">
@@ -248,14 +248,14 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-6 lg:col-span-6">
+          <div className="min-w-0 space-y-6 lg:col-span-6">
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
-                  <Aperture className="h-4 w-4 text-[#F2B705]" />
-                  Диафрагма (глубина резкости)
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
+                  <Aperture className="h-4 w-4 shrink-0 text-[#F2B705]" />
+                  <span className="truncate">Диафрагма (глубина резкости)</span>
                 </span>
-                <span className="font-telemetry text-base font-semibold text-[#F2B705]">{ap.label}</span>
+                <span className="shrink-0 font-telemetry text-base font-semibold text-[#F2B705]">{ap.label}</span>
               </div>
               <input
                 type="range"
@@ -271,12 +271,12 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
             <div className="h-px bg-[#26262C]" />
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
-                  <Gauge className="h-4 w-4 text-[#F2B705]" />
-                  Выдержка (контроль движения)
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
+                  <Gauge className="h-4 w-4 shrink-0 text-[#F2B705]" />
+                  <span className="truncate">Выдержка (контроль движения)</span>
                 </span>
-                <span className="font-telemetry text-base font-semibold text-[#F4F4F5]">{sh.label}</span>
+                <span className="shrink-0 font-telemetry text-base font-semibold text-[#F4F4F5]">{sh.label}</span>
               </div>
               <input
                 type="range"
@@ -292,12 +292,12 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
             <div className="h-px bg-[#26262C]" />
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
-                  <SunMedium className="h-4 w-4 text-[#F2B705]" />
-                  ISO (светочувствительность)
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-[#F4F4F5]">
+                  <SunMedium className="h-4 w-4 shrink-0 text-[#F2B705]" />
+                  <span className="truncate">ISO (светочувствительность)</span>
                 </span>
-                <span className="font-telemetry text-base font-semibold text-[#F4F4F5]">{iso.label}</span>
+                <span className="shrink-0 font-telemetry text-base font-semibold text-[#F4F4F5]">{iso.label}</span>
               </div>
               <input
                 type="range"

@@ -114,16 +114,24 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const isMobileCameraLocked = activeTab === 'viewfinder';
+
   return (
-    <div className="flex min-h-dvh flex-col bg-[#0A0A0C] text-[#F4F4F5]">
+    <div
+      className={`flex w-full max-w-full flex-col bg-[#0A0A0C] text-[#F4F4F5] ${
+        isMobileCameraLocked
+          ? 'h-dvh overflow-hidden lg:h-auto lg:min-h-dvh lg:overflow-visible lg:overflow-x-clip'
+          : 'min-h-dvh overflow-x-clip'
+      }`}
+    >
       {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#26262C] bg-[#0A0A0C]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-8 px-4 sm:px-6 lg:h-16 lg:px-8">
+      <header className="sticky top-0 z-30 w-full shrink-0 border-b border-[#26262C] bg-[#0A0A0C]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-12 w-full max-w-[1400px] items-center justify-between gap-2 px-3 sm:h-14 sm:px-6 md:gap-8 lg:h-16 lg:px-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('viewfinder')}
-            className="text-lg font-bold tracking-tight text-[#F4F4F5] whitespace-nowrap shrink-0 transition-colors hover:text-[#F2B705]"
+            className="text-base font-bold tracking-tight text-[#F4F4F5] whitespace-nowrap shrink-0 transition-colors hover:text-[#F2B705] sm:text-lg"
           >
             КадрМастер
           </button>
@@ -155,14 +163,14 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Install CTA (when applicable) + About (i) button */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
               aria-label="О приложении"
               title="О приложении"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#26262C] bg-[#141418] text-[#D4D4DC] transition hover:border-[#3A3A44] hover:text-[#F4F4F5] active:scale-95"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#26262C] bg-[#141418] text-[#D4D4DC] transition hover:border-[#3A3A44] hover:text-[#F4F4F5] active:scale-95 sm:h-10 sm:w-10"
             >
               <Info className="h-4 w-4" />
             </button>
@@ -171,7 +179,14 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main id="app-top" className="flex-1 pb-20 md:pb-8">
+      <main
+        id="app-top"
+        className={`w-full max-w-full min-w-0 flex-1 ${
+          isMobileCameraLocked
+            ? 'flex min-h-0 flex-col overflow-hidden lg:block lg:overflow-visible lg:pb-8'
+            : 'pb-24 md:pb-8'
+        }`}
+      >
         {activeTab === 'viewfinder' && (
           <ViewfinderWorkspace
             mode={mode}
@@ -217,9 +232,11 @@ export default function App() {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Мобильная навигация"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#26262C] bg-[#0A0A0C]/95 backdrop-blur-md md:hidden pb-safe"
+        className={`z-30 w-full shrink-0 border-t border-[#26262C] bg-[#0A0A0C]/95 backdrop-blur-md md:hidden pb-safe ${
+          isMobileCameraLocked ? 'relative' : 'fixed inset-x-0 bottom-0'
+        }`}
       >
-        <div className="grid h-14 grid-cols-4 items-center">
+        <div className="grid h-13 w-full grid-cols-4 items-center">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -228,12 +245,14 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors ${
+                className={`flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 transition-colors ${
                   active ? 'text-[#F2B705]' : 'text-[#9A9AA6]'
                 }`}
               >
-                <Icon className="h-5 w-5" />
-                <span className="text-[10px] font-medium whitespace-nowrap">{item.label}</span>
+                <Icon className="h-[19px] w-[19px] shrink-0" />
+                <span className="max-w-full truncate text-[10px] font-medium whitespace-nowrap">
+                  {item.label}
+                </span>
               </button>
             );
           })}
@@ -242,7 +261,7 @@ export default function App() {
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <PwaManager />
-      <BackToTopFab targetId="app-top" />
+      {!isMobileCameraLocked && <BackToTopFab targetId="app-top" />}
     </div>
   );
 }

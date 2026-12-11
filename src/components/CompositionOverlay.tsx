@@ -9,6 +9,7 @@ interface CompositionOverlayProps {
   horizonDeg: number;
   isAligned: boolean;
   balancePoint?: { x: number; y: number };
+  showBalancePointer?: boolean;
   flipGolden?: boolean;
 }
 
@@ -20,9 +21,12 @@ export const CompositionOverlay: React.FC<CompositionOverlayProps> = ({
   horizonDeg,
   isAligned,
   balancePoint,
+  showBalancePointer = false,
   flipGolden = false,
 }) => {
-  const isLevel = Math.abs(horizonDeg) <= 1.5;
+  const absHorizon = Math.abs(horizonDeg);
+  const isLevel = absHorizon <= 2.0;
+  const horizonColor = isLevel ? '#10B981' : absHorizon > 6 ? '#FB7185' : '#F2B705';
 
   return (
     <svg
@@ -137,11 +141,11 @@ export const CompositionOverlay: React.FC<CompositionOverlayProps> = ({
               y1="50"
               x2="66"
               y2="50"
-              stroke={isLevel ? '#10B981' : '#F2B705'}
-              strokeWidth="0.45"
+              stroke={horizonColor}
+              strokeWidth="0.48"
               strokeLinecap="round"
             />
-            <circle cx="50" cy="50" r="0.65" fill={isLevel ? '#10B981' : '#F2B705'} />
+            <circle cx="50" cy="50" r="0.68" fill={horizonColor} />
           </g>
         </g>
       )}
@@ -205,19 +209,19 @@ export const CompositionOverlay: React.FC<CompositionOverlayProps> = ({
                   stroke={strokeColor}
                   strokeWidth="0.32"
                 />
-                {/* Subtle detected visual weight indicator if offset */}
-                {balancePoint && !isAligned && (
-                  <g opacity="0.65">
+                {/* Show offset indicator ONLY when an actual off-target focal cluster is detected */}
+                {showBalancePointer && balancePoint && !isAligned && (
+                  <g opacity="0.72">
                     <line
                       x1={balancePoint.x}
                       y1={balancePoint.y}
                       x2={targetBox.x}
                       y2={targetBox.y}
                       stroke="#F2B705"
-                      strokeWidth="0.25"
+                      strokeWidth="0.28"
                       strokeDasharray="1 1"
                     />
-                    <circle cx={balancePoint.x} cy={balancePoint.y} r="0.8" fill="#F4F4F5" />
+                    <circle cx={balancePoint.x} cy={balancePoint.y} r="0.9" fill="#F4F4F5" />
                   </g>
                 )}
               </>
