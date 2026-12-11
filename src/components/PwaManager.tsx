@@ -135,10 +135,26 @@ export const PwaManager: React.FC = () => {
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW({
+    immediate: !import.meta.env.DEV,
     onRegisterError(error) {
       console.warn('SW registration error:', error);
     },
   });
+
+  // Clean up any stale dev service workers left over from earlier sessions so dev HTML isn't served stale
+  useEffect(() => {
+    if (!import.meta.env.DEV || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        for (const reg of registrations) {
+          reg.unregister().catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Strict online-guarded update notification (SW update or version.json bump)
   useEffect(() => {

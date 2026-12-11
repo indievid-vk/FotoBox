@@ -376,6 +376,328 @@ export const ARPoseOverlay: React.FC<ARPoseOverlayProps> = ({
               )}
             </>
           )}
+
+          {poseId === 'leaning-wall' && (
+            <>
+              {/* Vertical wall line on right */}
+              <line x1="258" y1="18" x2="258" y2="286" stroke="#F2B705" strokeOpacity="0.6" strokeWidth="1.6" strokeDasharray="8 5" />
+              {/* S-curve leaning silhouette */}
+              <circle cx="204" cy="54" r="16" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.1" />
+              <path
+                d="M196 72 L176 84 C166 94 162 122 160 156 L172 158 L178 116 L180 164 L182 230 L172 276 L188 276 L196 226 L204 178 L216 216 L194 268 L208 274 L232 218 L232 162 L242 114 L244 152 L254 150 C256 114 248 90 232 82 L212 72 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* S-curve guide */}
+              <path d="M204 74 Q226 132 198 186 Q180 232 204 274" stroke="#F2B705" strokeWidth="1.4" strokeDasharray="5 4" />
+              <circle cx="199" cy="52" r="2.5" fill="#F2B705" />
+              <circle cx="210" cy="52" r="2.5" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="266" y="102" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Опора плечом
+                  </text>
+                  <text x="86" y="148" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Зазор у талии
+                  </text>
+                  <text x="236" y="254" fill="#F2B705" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Нога на носок
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'hands-framing' && (
+            <>
+              {/* Waist-up portrait with delicate hand raised near collarbone/jaw */}
+              <path
+                d="M126 298 C132 246 146 202 178 182 L182 160 C168 150 160 132 162 110 C164 82 180 64 202 64 C226 64 242 84 242 112 C242 134 232 150 220 160 L224 180 C256 196 274 236 280 298"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Delicate hand curving up to jaw/collarbone */}
+              <path
+                d="M150 258 C166 226 184 196 202 172 C210 162 222 160 228 168"
+                stroke="#F2B705"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+              />
+              <circle cx="192" cy="108" r="2.8" fill="#F2B705" />
+              <circle cx="212" cy="108" r="2.8" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="242" y="170" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Кисть ребром к камере
+                  </text>
+                  <text x="248" y="108" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Поворот 3/4 к свету
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'seated-legs' && (
+            <>
+              {/* Bench horizontal line */}
+              <line x1="88" y1="212" x2="294" y2="212" stroke="#F2B705" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="7 4" />
+              {/* Seated torso & diagonal extended legs */}
+              <circle cx="176" cy="64" r="17" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.1" />
+              <path
+                d="M168 84 L152 100 L148 166 C148 192 164 206 194 206 L240 206 L278 272 L294 268 L256 198 L224 190 L216 146 L204 100 L186 84 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Diagonal leg elongation axis */}
+              <line x1="186" y1="196" x2="288" y2="274" stroke="#F2B705" strokeWidth="1.6" strokeDasharray="5 4" />
+              <circle cx="172" cy="62" r="2.5" fill="#F2B705" />
+              <circle cx="183" cy="62" r="2.5" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="64" y="150" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Прямая спина
+                  </text>
+                  <text x="234" y="236" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Диагональ ног
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'male-confident' && (
+            <>
+              {/* Broad-shouldered 3/4 male standing pose */}
+              <circle cx="200" cy="56" r="18" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.2" />
+              <path
+                d="M188 76 L152 94 C138 104 134 132 138 176 L156 178 L162 132 L166 206 L160 296 M212 76 L248 94 C262 104 268 134 262 164 L224 166 L220 152 L242 148 L236 128 L234 206 L240 296"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Confident shoulder line & cuff hand accent */}
+              <line x1="146" y1="98" x2="254" y2="92" stroke="#F2B705" strokeWidth="1.5" strokeDasharray="6 4" />
+              <circle cx="193" cy="54" r="2.8" fill="#F2B705" />
+              <circle cx="207" cy="54" r="2.8" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="256" y="96" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Разворот 35°
+                  </text>
+                  <text x="242" y="176" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Рука у часов / манжеты
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'beach-golden-walk' && (
+            <>
+              {/* Horizon line cleanly below chin / above shoulders */}
+              <line x1="24" y1="86" x2="376" y2="86" stroke="#F2B705" strokeOpacity="0.48" strokeWidth="1.3" strokeDasharray="7 5" />
+              {/* Hat & head */}
+              <ellipse cx="204" cy="52" rx="28" ry="8" fill="url(#poseFill)" stroke="#F2B705" strokeWidth="1.6" />
+              <circle cx="202" cy="68" r="15" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.1" />
+              {/* Raised arm to hat + flowing dress + stepped toe */}
+              <path
+                d="M190 84 L162 70 L176 50 M194 84 L176 110 L170 220 C192 224 232 226 254 216 L224 108 L210 84 M190 222 L188 274 L174 276 M220 220 L244 268 L252 258"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="198" cy="66" r="2.5" fill="#F2B705" />
+              <circle cx="207" cy="66" r="2.5" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="48" y="78" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Горизонт без завала
+                  </text>
+                  <text x="242" y="68" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Взгляд через плечо
+                  </text>
+                  <text x="252" y="268" fill="#F2B705" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Нога на носок
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'beach-seated-sand' && (
+            <>
+              {/* Calm ocean horizon line */}
+              <line x1="24" y1="92" x2="376" y2="92" stroke="#F2B705" strokeOpacity="0.45" strokeWidth="1.3" strokeDasharray="7 5" />
+              {/* Ground sand line */}
+              <line x1="40" y1="262" x2="360" y2="262" stroke="#F4F4F5" strokeOpacity="0.32" strokeWidth="1.2" strokeDasharray="6 4" />
+              {/* Seated beach side silhouette */}
+              <circle cx="148" cy="116" r="18" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.1" />
+              <path
+                d="M140 136 L112 162 L84 246 L124 244 L142 184 L152 246 L232 204 L298 256 L326 258 L244 176 L206 164 L172 140 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Forearm draped on knee */}
+              <path d="M174 154 L236 168 C252 172 260 184 260 198" stroke="#F2B705" strokeWidth="2" strokeLinecap="round" />
+              {/* Diagonal leg line */}
+              <line x1="168" y1="234" x2="326" y2="258" stroke="#F2B705" strokeWidth="1.4" strokeDasharray="5 4" />
+              <circle cx="158" cy="114" r="2.6" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="176" y="114" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Профиль к морю
+                  </text>
+                  <text x="266" y="184" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Мягкая кисть
+                  </text>
+                  <text x="242" y="276" fill="#F2B705" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Диагональ ног
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'kids-playful-jump' && (
+            <>
+              {/* Eye-level horizontal axis */}
+              <line x1="70" y1="88" x2="330" y2="88" stroke="#F2B705" strokeOpacity="0.6" strokeWidth="1.4" strokeDasharray="5 4" />
+              {/* Joyful running child with outstretched arms */}
+              <circle cx="200" cy="84" r="21" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.2" />
+              <path
+                d="M184 108 L112 148 L122 160 L176 132 L176 198 L184 256 L198 256 L200 202 L222 238 L234 228 L224 196 L224 132 L278 156 L288 144 L216 108 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="193" cy="84" r="2.8" fill="#F2B705" />
+              <circle cx="207" cy="84" r="2.8" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="234" y="82" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Низкий ракурс
+                  </text>
+                  <text x="244" y="246" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Выдержка 1/1000 с
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'kids-curious-crouch' && (
+            <>
+              {/* Ground meadow line */}
+              <line x1="50" y1="262" x2="350" y2="262" stroke="#F4F4F5" strokeOpacity="0.35" strokeWidth="1.3" strokeDasharray="6 4" />
+              {/* Crouching child silhouette holding flower */}
+              <circle cx="200" cy="108" r="25" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.2" />
+              <path
+                d="M168 138 C144 156 134 198 140 236 L166 254 L234 254 L260 236 C266 198 256 156 232 138 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Little flower / object focal anchor */}
+              <circle cx="200" cy="154" r="8" stroke="#F2B705" strokeWidth="1.8" />
+              <line x1="200" y1="162" x2="200" y2="188" stroke="#F2B705" strokeWidth="1.6" />
+              <circle cx="192" cy="112" r="2.5" fill="#F2B705" />
+              <circle cx="208" cy="112" r="2.5" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="238" y="114" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Взгляд на цветок
+                  </text>
+                  <text x="148" y="280" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Камера на уровне травы
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'cinema-neon-lookback' && (
+            <>
+              {/* Street vanishing perspective lines */}
+              <line x1="54" y1="296" x2="148" y2="128" stroke="#F2B705" strokeOpacity="0.38" strokeWidth="1.3" strokeDasharray="6 5" />
+              <line x1="346" y1="296" x2="284" y2="128" stroke="#F2B705" strokeOpacity="0.38" strokeWidth="1.3" strokeDasharray="6 5" />
+              {/* Over-shoulder coat silhouette */}
+              <circle cx="212" cy="92" r="24" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.2" />
+              <path
+                d="M196 118 L174 148 L166 298 L272 298 L268 158 C264 134 248 122 232 116 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Hand touching raised collar */}
+              <path d="M180 186 L186 146 L202 134" stroke="#F2B705" strokeWidth="2.1" strokeLinecap="round" />
+              <circle cx="202" cy="90" r="2.8" fill="#F2B705" />
+              <circle cx="216" cy="90" r="2.8" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="246" y="92" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Взгляд через плечо
+                  </text>
+                  <text x="72" y="156" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Кисть у воротника
+                  </text>
+                </>
+              )}
+            </>
+          )}
+
+          {poseId === 'cinema-window-silhouette' && (
+            <>
+              {/* Tall loft window frame on left */}
+              <rect x="66" y="18" width="66" height="264" stroke="#F2B705" strokeOpacity="0.55" strokeWidth="1.6" strokeDasharray="8 5" />
+              {/* Dramatic chiaroscuro male torso leaning forearm on frame */}
+              <circle cx="222" cy="94" r="24" fill="url(#poseFill)" stroke="#F4F4F5" strokeWidth="2.2" />
+              <path
+                d="M204 120 L140 132 C128 134 124 146 124 166 L136 196 L150 190 L146 156 L194 156 L202 298 L302 298 L296 172 C292 144 270 128 242 120 Z"
+                fill="url(#poseFill)"
+                stroke="#F4F4F5"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Directional gaze out window */}
+              <line x1="202" y1="92" x2="146" y2="92" stroke="#F2B705" strokeWidth="1.6" strokeDasharray="4 3" />
+              <path d="M152 88 L145 92 L152 96" stroke="#F2B705" strokeWidth="1.6" />
+              <circle cx="208" cy="92" r="2.8" fill="#F2B705" />
+              {showCues && (
+                <>
+                  <text x="254" y="94" fill="#F2B705" fontSize="9.5" fontWeight="600" fontFamily="Manrope, sans-serif">
+                    Свет из окна (профиль)
+                  </text>
+                  <text x="148" y="216" fill="#F4F4F5" fontSize="9.5" fontFamily="Manrope, sans-serif">
+                    Свободная кисть на раме
+                  </text>
+                </>
+              )}
+            </>
+          )}
         </g>
       </svg>
     </div>

@@ -2,9 +2,11 @@ import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
+  Check,
   CheckCircle2,
   Crop,
   Download,
+  Share2,
   Sparkles,
   Trash2,
   Upload,
@@ -14,6 +16,7 @@ import {
 import { SHOOTING_MODE_META } from '../data/presets';
 import type { CapturedShot, ShotCritique } from '../types/photo';
 import { analyzeSourcePixels } from '../utils/opticalAnalyzer';
+import { isMobileTouchDevice, normalizeUploadedImage, saveImageToDevice } from '../utils/saveImageToDevice';
 
 interface GalleryViewProps {
   shots: CapturedShot[];
@@ -92,11 +95,18 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   const [compareMode, setCompareMode] = useState<CompareMode>('frame');
   const [isCritiquing, setIsCritiquing] = useState(false);
   const [critiqueError, setCritiqueError] = useState<string | null>(null);
+  const [exportToast, setExportToast] = useState<string | null>(null);
 
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const previewImgRef = useRef<HTMLImageElement | null>(null);
+  const isMobile = isMobileTouchDevice();
 
   const selectedShot = shots.find((s) => s.id === selectedShotId) ?? null;
+
+  const showExportFeedback = (msg: string) => {
+    setExportToast(msg);
+    window.setTimeout(() => setExportToast(null), 3500);
+  };
 
   const openShot = (shot: CapturedShot) => {
     setSelectedShotId(shot.id);
@@ -108,11 +118,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result !== 'string') return;
+      const normalizedDataUrl = await normalizeUploadedImage(reader.result, 1600, 0.88);
       const newShot: CapturedShot = {
         id: `upload-${Date.now()}`,
-        dataUrl: reader.result,
+        dataUrl: normalizedDataUrl,
         createdAt: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
         mode: 'portrait',
         guide: 'thirds',
@@ -201,18 +212,23 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     }
   };
 
-  const handleDownloadOriginal = (shot: CapturedShot) => {
-    const link = document.createElement('a');
-    link.href = shot.dataUrl;
-    link.download = `kadrmaster-${shot.id}.jpg`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleDownloadOriginal = async (shot: CapturedShot) => {
+    const result = await saveImageToDevice(shot.dataUrl, `kadrmaster-${shot.id}.jpg`, {
+      preferNativeShare: true,
+      title: 'Снимок из КадрМастер',
+    });
+    if (result === 'shared') {
+      showExportFeedback('Выберите «Сохранить изображение» в системном меню телефона.');
+    } else if (result === 'downloaded') {
+      showExportFeedback('Снимок сохранён в Загрузки / фотогалерею устройства.');
+    } else if (result === 'failed') {
+      showExportFeedback('Не удалось сохранить файл. Попробуйте открыть снимок и сохранить повторно.');
+    }
   };
 
-  const handleDownloadCropped = (shot: CapturedShot) => {
+  const handleDownloadCropped = async (shot: CapturedShot) => {
     if (!shot.critique || !previewImgRef.current || !previewImgRef.current.naturalWidth) {
-      handleDownloadOriginal(shot);
+      await handleDownloadOriginal(shot);
       return;
     }
     const img = previewImgRef.current;
@@ -229,12 +245,18 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     if (!ctx) return;
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
 
-    const link = document.createElement('a');
-    link.href = canvas.toDataURL('image/jpeg', 0.92);
-    link.download = `kadrmaster-cropped-${shot.id}.jpg`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const croppedUrl = canvas.toDataURL('image/jpeg', 0.92);
+    const result = await saveImageToDevice(croppedUrl, `kadrmaster-cropped-${shot.id}.jpg`, {
+      preferNativeShare: true,
+      title: 'Улучшенный кадр из КадрМастер',
+    });
+    if (result === 'shared') {
+      showExportFeedback('Выберите «Сохранить изображение» в меню телефона.');
+    } else if (result === 'downloaded') {
+      showExportFeedback('Кроп JPG сохранён в Загрузки / фотогалерею.');
+    } else if (result === 'failed') {
+      showExportFeedback('Не удалось сохранить файл.');
+    }
   };
 
   return (
@@ -357,11 +379,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => handleDownloadOriginal(shot)}
+                      onClick={() => void handleDownloadOriginal(shot)}
                       className="inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-[#D4D4DC] hover:text-[#F4F4F5]"
-                      title="Скачать оригинал"
+                      title="Сохранить в фотогалерею телефона"
                     >
-                      <Download className="h-3.5 w-3.5" />
+                      {isMobile ? <Share2 className="h-3.5 w-3.5 text-[#F2B705]" /> : <Download className="h-3.5 w-3.5" />}
+                      <span>В телефон</span>
                     </button>
                     <button
                       type="button"
@@ -679,20 +702,31 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => handleDownloadOriginal(selectedShot)}
+                    onClick={() => void handleDownloadOriginal(selectedShot)}
                     className={`inline-flex min-h-[44px] min-w-[140px] flex-1 items-center justify-center gap-2 rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap transition ${
                       selectedShot.critique
                         ? 'border border-[#26262C] bg-[#0D0D11] text-[#F4F4F5] hover:border-[#3A3A44]'
                         : 'bg-[#F2B705] text-[#0A0A0C] hover:brightness-105'
                     }`}
                   >
-                    <Download className="h-4 w-4 shrink-0" />
-                    Скачать оригинал
+                    {isMobile ? <Share2 className="h-4 w-4 shrink-0" /> : <Download className="h-4 w-4 shrink-0" />}
+                    {isMobile ? 'В фотогалерею телефона' : 'Скачать оригинал'}
                   </button>
                 </div>
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Export confirmation toast */}
+      {exportToast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-xl border border-[#10B981]/45 bg-[#0A0A0C]/95 px-4 py-2.5 text-xs font-medium text-[#F4F4F5] shadow-xl backdrop-blur-md md:bottom-6"
+        >
+          <Check className="h-4 w-4 shrink-0 text-[#10B981]" />
+          <span>{exportToast}</span>
         </div>
       )}
     </div>

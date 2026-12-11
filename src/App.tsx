@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Camera, Images, Info, UserRound } from 'lucide-react';
 import { AboutModal } from './components/AboutModal';
 import { BackToTopFab } from './components/BackToTopFab';
@@ -10,8 +10,8 @@ import { ViewfinderWorkspace } from './components/ViewfinderWorkspace';
 import { PHOTO_MISSIONS } from './data/presets';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import type { AppTab, CapturedShot, PhotoMission, ShootingMode, ShotCritique } from './types/photo';
+import { loadStoredShots, saveStoredShots } from './utils/shotStorage';
 
-const SHOTS_STORAGE_KEY = 'kadrmaster_shots_v1';
 const MISSIONS_STORAGE_KEY = 'kadrmaster_missions_v1';
 
 const NAV_ITEMS: { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -30,16 +30,8 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState<boolean>(false);
   const [activeMissionId, setActiveMissionId] = useState<string | null>(null);
 
-  const [shots, setShots] = useState<CapturedShot[]>(() => {
-    try {
-      const raw = localStorage.getItem(SHOTS_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const [shots, setShots] = useState<CapturedShot[]>([]);
+  const shotsHydratedRef = useRef(false);
 
   const [completedMissionIds, setCompletedMissionIds] = useState<string[]>(() => {
     try {
@@ -52,16 +44,27 @@ export default function App() {
     }
   });
 
+  // Load saved shots from IndexedDB (with legacy localStorage migration)
   useEffect(() => {
-    try {
-      localStorage.setItem(SHOTS_STORAGE_KEY, JSON.stringify(shots.slice(0, 24)));
-    } catch {
-      try {
-        localStorage.setItem(SHOTS_STORAGE_KEY, JSON.stringify(shots.slice(0, 10)));
-      } catch {
-        // ignore storage limit
-      }
-    }
+    let cancelled = false;
+    loadStoredShots().then((loaded) => {
+      if (cancelled) return;
+      shotsHydratedRef.current = true;
+      setShots((prev) => {
+        if (prev.length === 0) return loaded;
+        const existingIds = new Set(prev.map((s) => s.id));
+        return [...prev, ...loaded.filter((s) => !existingIds.has(s.id))];
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist shots reliably in IndexedDB whenever changed after hydration
+  useEffect(() => {
+    if (!shotsHydratedRef.current) return;
+    void saveStoredShots(shots);
   }, [shots]);
 
   useEffect(() => {
@@ -196,6 +199,7 @@ export default function App() {
             showArPose={showArPose}
             onToggleArPose={setShowArPose}
             onSaveShot={handleSaveShot}
+            onOpenGallery={() => setActiveTab('gallery')}
             isOnline={isOnline}
             onJumpToPortraitLibrary={() => setActiveTab('portrait')}
             activeMission={activeMission}
@@ -249,7 +253,14 @@ export default function App() {
                   active ? 'text-[#F2B705]' : 'text-[#9A9AA6]'
                 }`}
               >
-                <Icon className="h-[19px] w-[19px] shrink-0" />
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className="h-[19px] w-[19px] shrink-0" />
+                  {item.id === 'gallery' && shots.length > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#F2B705] px-1 font-telemetry text-[9px] font-bold text-[#0A0A0C]">
+                      {shots.length > 99 ? '99+' : shots.length}
+                    </span>
+                  )}
+                </span>
                 <span className="max-w-full truncate text-[10px] font-medium whitespace-nowrap">
                   {item.label}
                 </span>

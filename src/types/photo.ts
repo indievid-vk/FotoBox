@@ -6,7 +6,24 @@ export type SourceType = 'camera' | 'scene' | 'upload';
 
 export type AppTab = 'viewfinder' | 'portrait' | 'lessons' | 'gallery';
 
-export type PoseCategory = 'all' | 'solo' | 'couple' | 'fullbody' | 'kids';
+export type PoseCategory = 'all' | 'solo' | 'fullbody' | 'seated' | 'beach' | 'cinematic' | 'couple' | 'kids';
+
+export type PoseAnatomyPart = 'face' | 'hands' | 'posture' | 'legs';
+
+export interface PoseHotspot {
+  x: number; // 0-100 left % on reference photo
+  y: number; // 0-100 top % on reference photo
+  part: PoseAnatomyPart;
+  label: string;
+  how: string;
+  why: string;
+}
+
+export interface PoseAnatomyGuide {
+  whyItWorks: string;
+  avoidMistake: string;
+  hotspots: PoseHotspot[];
+}
 
 export interface SubjectTargetBox {
   x: number; // 0-100 center X
@@ -29,6 +46,7 @@ export interface PoseTemplate {
   lightingTip: string;
   poseTip: string;
   expressionTip: string;
+  anatomy: PoseAnatomyGuide;
   recommendedSettings: {
     aperture: string;
     shutter: string;

@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Contrast,
+  Download,
   FlipHorizontal2,
   Focus,
   Grid3X3,
@@ -39,6 +40,7 @@ import type {
   SubjectTargetBox,
 } from '../types/photo';
 import { analyzeSourcePixels } from '../utils/opticalAnalyzer';
+import { saveImageToDevice } from '../utils/saveImageToDevice';
 import { isSpeechSupported, speakCoachCue, stopVoiceCoach } from '../utils/voiceCoach';
 import { ARPoseOverlay } from './ARPoseOverlay';
 import { CompositionOverlay } from './CompositionOverlay';
@@ -52,6 +54,7 @@ interface ViewfinderWorkspaceProps {
   showArPose: boolean;
   onToggleArPose: (show: boolean) => void;
   onSaveShot: (shot: CapturedShot) => void;
+  onOpenGallery: () => void;
   isOnline: boolean;
   onJumpToPortraitLibrary: () => void;
   activeMission: PhotoMission | null;
@@ -87,6 +90,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   showArPose,
   onToggleArPose,
   onSaveShot,
+  onOpenGallery,
   isOnline,
   onJumpToPortraitLibrary,
   activeMission,
@@ -138,10 +142,35 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   type MobileSheetType = 'overlays' | 'settings' | 'portrait' | 'scenes' | 'mission' | null;
   const [mobileSheet, setMobileSheet] = useState<MobileSheetType>(null);
 
-  // Shutter flash & feedback toast
+  // Shutter flash, feedback toast & device export state
   const [shutterFlash, setShutterFlash] = useState(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [lastCapturedShot, setLastCapturedShot] = useState<CapturedShot | null>(null);
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
+  const [autoSaveDevice, setAutoSaveDevice] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('kadrmaster_autosave_device_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const savedToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('kadrmaster_autosave_device_v1', String(autoSaveDevice));
+    } catch {
+      // ignore storage error
+    }
+  }, [autoSaveDevice]);
+
+  useEffect(() => {
+    return () => {
+      if (savedToastTimerRef.current !== null) {
+        window.clearTimeout(savedToastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!mobileSheet) return;
@@ -335,19 +364,19 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     return () => window.clearInterval(interval);
   }, [runOpticalPass]);
 
-  // Capture current viewfinder frame as clean JPEG base64
+  // Capture current viewfinder frame as clean JPEG base64 (preserves natural phone orientation)
   const captureFrameBase64 = useCallback(
-    (maxWidth = 640, quality = 0.82): string | null => {
+    (maxLongSide = 1080, quality = 0.86): string | null => {
       const canvas = document.createElement('canvas');
       let srcEl: HTMLVideoElement | HTMLImageElement | null = null;
       let srcW = 0;
       let srcH = 0;
 
-      if (sourceType === 'camera' && videoRef.current && videoRef.current.videoWidth > 0) {
+      if (sourceType === 'camera' && videoRef.current && videoRef.current.videoWidth > 0 && videoRef.current.videoHeight > 0) {
         srcEl = videoRef.current;
         srcW = videoRef.current.videoWidth;
         srcH = videoRef.current.videoHeight;
-      } else if (imageRef.current && imageRef.current.naturalWidth > 0) {
+      } else if (imageRef.current && imageRef.current.naturalWidth > 0 && imageRef.current.naturalHeight > 0) {
         srcEl = imageRef.current;
         srcW = imageRef.current.naturalWidth;
         srcH = imageRef.current.naturalHeight;
@@ -355,33 +384,41 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
 
       if (!srcEl || !srcW || !srcH) return null;
 
-      const aspect = 4 / 3;
-      const outW = Math.min(maxWidth, srcW);
-      const outH = Math.round(outW / aspect);
+      let outW: number;
+      let outH: number;
+
+      if (sourceType === 'camera') {
+        const scale = Math.min(1, maxLongSide / Math.max(srcW, srcH));
+        outW = Math.max(1, Math.round(srcW * scale));
+        outH = Math.max(1, Math.round(srcH * scale));
+      } else {
+        const aspect = 4 / 3;
+        outW = Math.min(maxLongSide, srcW);
+        outH = Math.round(outW / aspect);
+      }
+
       canvas.width = outW;
       canvas.height = outH;
 
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
 
-      if (sourceType === 'camera') {
-        const srcAspect = srcW / srcH;
-        let sx = 0;
-        let sy = 0;
-        let sw = srcW;
-        let sh = srcH;
-        if (srcAspect > aspect) {
-          sw = srcH * aspect;
-          sx = (srcW - sw) / 2;
-        } else {
-          sh = srcW / aspect;
-          sy = (srcH - sh) / 2;
+      if (practiceManual) {
+        try {
+          const evOffset = (2 - apertureIdx) * 0.45 + (shutterIdx - 2) * 0.55 + (isoIdx - 1) * 0.5;
+          const mult = Math.max(0.42, Math.min(1.85, 1 + evOffset * 0.28));
+          ctx.filter = `brightness(${mult.toFixed(2)})`;
+        } catch {
+          // ignore unsupported filter
         }
+      }
+
+      if (sourceType === 'camera') {
         if (facingMode === 'user') {
           ctx.translate(outW, 0);
           ctx.scale(-1, 1);
         }
-        ctx.drawImage(srcEl, sx, sy, sw, sh, 0, 0, outW, outH);
+        ctx.drawImage(srcEl, 0, 0, srcW, srcH, 0, 0, outW, outH);
       } else {
         const visibleW = srcW / zoom;
         const visibleH = srcH / zoom;
@@ -395,10 +432,13 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
       try {
         return canvas.toDataURL('image/jpeg', quality);
       } catch {
+        if (sourceType === 'upload' && uploadedImageUrl?.startsWith('data:')) {
+          return uploadedImageUrl;
+        }
         return null;
       }
     },
-    [sourceType, facingMode, zoom, pan.x, pan.y]
+    [sourceType, facingMode, zoom, pan.x, pan.y, practiceManual, apertureIdx, shutterIdx, isoIdx, uploadedImageUrl]
   );
 
   // Trigger Gemini Vision AI frame analysis (strictly online-guarded)
@@ -674,10 +714,44 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     speakCoachCue(poseLine, { force: true });
   };
 
+  const showTransientToast = (message: string, durationMs = 4500) => {
+    setSavedToast(message);
+    if (savedToastTimerRef.current !== null) {
+      window.clearTimeout(savedToastTimerRef.current);
+    }
+    savedToastTimerRef.current = window.setTimeout(() => {
+      setSavedToast(null);
+      savedToastTimerRef.current = null;
+    }, durationMs);
+  };
+
+  const handleSaveShotToDevice = async (shot: CapturedShot) => {
+    const res = await saveImageToDevice(shot.dataUrl, `kadrmaster-${shot.id}.jpg`, {
+      preferNativeShare: true,
+      title: 'Снимок из КадрМастер',
+    });
+    if (res === 'shared') {
+      showTransientToast('Готово! Выберите «Сохранить изображение» в меню телефона.', 3600);
+    } else if (res === 'downloaded') {
+      showTransientToast('JPG сохранён в Загрузки / фотогалерею устройства.', 3600);
+    } else if (res === 'failed') {
+      showTransientToast('Не удалось выгрузить файл — откройте вкладку «Снимки» и нажмите «Скачать».', 4000);
+    }
+  };
+
   // Shutter capture
   const handleCaptureShot = () => {
-    const dataUrl = captureFrameBase64(960, 0.85);
-    if (!dataUrl) return;
+    const dataUrl = captureFrameBase64(1200, 0.88);
+    if (!dataUrl) {
+      setLastCapturedShot(null);
+      showTransientToast(
+        sourceType === 'camera'
+          ? 'Камера ещё запускается — подождите секунду и нажмите «Снять» снова.'
+          : 'Изображение ещё загружается — попробуйте ещё раз.',
+        3200
+      );
+      return;
+    }
 
     setShutterFlash(true);
     window.setTimeout(() => setShutterFlash(false), 180);
@@ -700,10 +774,15 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     };
 
     onSaveShot(shot);
+    setLastCapturedShot(shot);
+
+    if (autoSaveDevice) {
+      void saveImageToDevice(shot.dataUrl, `kadrmaster-${shot.id}.jpg`, { preferNativeShare: false });
+    }
 
     if (missionCompletedNow && activeMission) {
       onCompleteMission(activeMission.id);
-      setSavedToast(`Миссия выполнена: «${activeMission.title}»!`);
+      showTransientToast(`Миссия выполнена: «${activeMission.title}»!`, 5200);
       if (voiceEnabled) {
         speakCoachCue(`Отличный кадр! Миссия ${activeMission.title} выполнена.`, { force: true });
       }
@@ -713,13 +792,14 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
         // ignore
       }
     } else {
-      setSavedToast('Снимок сохранён в галерею (доступен разбор «До / После»)');
+      showTransientToast(
+        autoSaveDevice ? 'Снимок сохранён в «Снимки» и на устройство' : 'Снимок сохранён в «Снимки»',
+        5200
+      );
       if (voiceEnabled) {
         speakCoachCue('Снимок сохранён.', { force: true });
       }
     }
-
-    window.setTimeout(() => setSavedToast(null), 3200);
   };
 
   const hasCustomOverlayActive = showZebra || (showArPose && isPortraitContext) || guide !== 'thirds' || voiceEnabled;
@@ -824,6 +904,15 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             metrics?.settingsReason ??
             'Подбираем экспозицию под освещённость сцены...'}
         </p>
+        <label className="mt-2 flex cursor-pointer items-center justify-between gap-2 border-t border-[#26262C] pt-3 text-xs text-[#D4D4DC]">
+          <span>Автосохранение JPG в телефон</span>
+          <input
+            type="checkbox"
+            checked={autoSaveDevice}
+            onChange={(e) => setAutoSaveDevice(e.target.checked)}
+            className="h-4 w-4 accent-[#F2B705]"
+          />
+        </label>
       </div>
     </section>
   );
@@ -962,12 +1051,12 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             }}
             className="text-xs font-medium text-[#F2B705] whitespace-nowrap hover:underline"
           >
-            Все 9 поз →
+            Все {PORTRAIT_POSES.length} поз →
           </button>
         </div>
       </div>
 
-      {/* Compact AR Pose selector (all 9 poses) */}
+      {/* Compact AR Pose selector (all poses) */}
       <div className="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
         {PORTRAIT_POSES.map((pose) => {
           const active = pose.id === activePose.id && showArPose;
@@ -1674,11 +1763,36 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             {/* Shutter Flash Feedback */}
             {shutterFlash && <div className="pointer-events-none absolute inset-0 bg-white/80" />}
 
-            {/* Saved Shot Confirmation Toast */}
+            {/* Saved Shot Confirmation Toast with One-Tap Save to Phone Gallery & Open Gallery */}
             {savedToast && (
-              <div className="absolute top-12 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-xl border border-[#10B981]/40 bg-[#0A0A0C]/92 px-3 py-1.5 text-[11px] font-medium text-[#F4F4F5] backdrop-blur-md sm:top-14 sm:px-3.5 sm:py-2 sm:text-xs">
-                <Check className="h-3.5 w-3.5 shrink-0 text-[#10B981] sm:h-4 sm:w-4" />
-                <span className="truncate">{savedToast}</span>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute top-11 left-1/2 z-20 flex w-[calc(100%-20px)] max-w-md -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-[#10B981]/45 bg-[#0A0A0C]/95 px-3 py-2 text-[11px] font-medium text-[#F4F4F5] shadow-lg backdrop-blur-md sm:top-14 sm:w-auto sm:px-3.5 sm:text-xs"
+              >
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#10B981] sm:h-4 sm:w-4" />
+                  <span className="truncate">{savedToast}</span>
+                </div>
+
+                {lastCapturedShot && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveShotToDevice(lastCapturedShot)}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#F2B705] px-2.5 text-[11px] font-semibold text-[#0A0A0C] active:scale-95"
+                    >
+                      <Download className="h-3 w-3 shrink-0" />
+                      В телефон
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenGallery}
+                      className="inline-flex h-7 items-center rounded-lg border border-[#2E2E36] bg-[#18181F] px-2 text-[11px] font-medium text-[#F4F4F5] active:scale-95"
+                    >
+                      Снимки
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
