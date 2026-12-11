@@ -117,7 +117,23 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   const [arOpacity, setArOpacity] = useState(0.62);
   const [arMirrored, setArMirrored] = useState(false);
   const [arScale, setArScale] = useState(1);
+  const [arOffset, setArOffset] = useState({ x: 0, y: 0 });
+  const [isArInteracting, setIsArInteracting] = useState(false);
+  const [arScaleHud, setArScaleHud] = useState<string | null>(null);
+  const arHudTimerRef = useRef<number | null>(null);
   const [showArCues, setShowArCues] = useState(true);
+
+  // Multi-touch pointer tracking for pinch-to-resize AR silhouette & pan
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{
+    dist: number;
+    scale: number;
+    midX: number;
+    midY: number;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
+  const arDragStartRef = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
 
   // Interactive framing (pan & zoom for practice scenes / uploaded photos)
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -566,15 +582,95 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
     e.target.value = '';
   };
 
-  // Drag-to-reframe handlers for scene & uploaded photo practice
+  const flashArScaleHud = (scaleVal: number) => {
+    setArScaleHud(`AR ${Math.round(scaleVal * 100)}%`);
+    if (arHudTimerRef.current !== null) {
+      window.clearTimeout(arHudTimerRef.current);
+    }
+    arHudTimerRef.current = window.setTimeout(() => {
+      setArScaleHud(null);
+      arHudTimerRef.current = null;
+    }, 1100);
+  };
+
+  // Multi-touch pinch-to-resize AR silhouettes + drag-to-reframe handlers
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Ignore taps on interactive HUD buttons inside viewfinder
+    if ((e.target as HTMLElement)?.closest('button, input, a, label')) return;
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unavailable
+    }
+
+    // Two-finger pinch gesture -> resize & move AR silhouette smoothly
+    if (showArPose && activePointersRef.current.size === 2) {
+      isDraggingRef.current = false;
+      arDragStartRef.current = null;
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStartRef.current = {
+        dist: Math.max(12, dist),
+        scale: arScale,
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+        offsetX: arOffset.x,
+        offsetY: arOffset.y,
+      };
+      setIsArInteracting(true);
+      flashArScaleHud(arScale);
+      return;
+    }
+
+    // Single-finger drag on live camera with AR active -> nudge silhouette position
+    if (sourceType === 'camera' && showArPose && activePointersRef.current.size === 1) {
+      arDragStartRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        offsetX: arOffset.x,
+        offsetY: arOffset.y,
+      };
+      setIsArInteracting(true);
+      return;
+    }
+
     if (sourceType === 'camera') return;
     isDraggingRef.current = true;
     dragStartRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (showArPose && pinchStartRef.current && activePointersRef.current.size >= 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const ratio = dist / pinchStartRef.current.dist;
+      const nextScale = Math.max(0.5, Math.min(1.8, pinchStartRef.current.scale * ratio));
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const nextX = Math.max(-140, Math.min(140, pinchStartRef.current.offsetX + (midX - pinchStartRef.current.midX)));
+      const nextY = Math.max(-140, Math.min(140, pinchStartRef.current.offsetY + (midY - pinchStartRef.current.midY)));
+      setArScale(nextScale);
+      setArOffset({ x: nextX, y: nextY });
+      flashArScaleHud(nextScale);
+      return;
+    }
+
+    if (showArPose && arDragStartRef.current && activePointersRef.current.size === 1) {
+      const dx = e.clientX - arDragStartRef.current.x;
+      const dy = e.clientY - arDragStartRef.current.y;
+      setArOffset({
+        x: Math.max(-140, Math.min(140, arDragStartRef.current.offsetX + dx)),
+        y: Math.max(-140, Math.min(140, arDragStartRef.current.offsetY + dy)),
+      });
+      return;
+    }
+
     if (!isDraggingRef.current) return;
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
@@ -585,9 +681,34 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDraggingRef.current) return;
-    isDraggingRef.current = false;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (activePointersRef.current.size === 0) {
+      arDragStartRef.current = null;
+      isDraggingRef.current = false;
+      setIsArInteracting(false);
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  // Trackpad pinch / Ctrl+wheel desktop AR resizing
+  const handleViewfinderWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!showArPose || (!e.ctrlKey && !e.shiftKey)) return;
+    e.preventDefault();
+    const delta = -e.deltaY * 0.004;
+    setArScale((prev) => {
+      const next = Math.max(0.5, Math.min(1.8, prev + delta));
+      flashArScaleHud(next);
+      return next;
+    });
   };
 
   // Simulated exposure brightness multiplier when user turns on Manual Practice Dials
@@ -805,8 +926,14 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
   const hasCustomOverlayActive = showZebra || (showArPose && isPortraitContext) || guide !== 'thirds' || voiceEnabled;
 
   // Shared Panel Content: Optimal Exposure Settings & Manual Dials
-  const renderExposureSettingsCard = () => (
-    <section className="rounded-2xl border border-[#26262C] bg-[#141418] p-4 sm:p-5">
+  const renderExposureSettingsCard = (translucentSheet = false) => (
+    <section
+      className={`rounded-2xl border p-4 sm:p-5 transition ${
+        translucentSheet
+          ? 'border-white/15 bg-black/30 backdrop-blur-[4px]'
+          : 'border-[#26262C] bg-[#141418]'
+      }`}
+    >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-[#F4F4F5]">Оптимальные настройки</h2>
         <button
@@ -814,8 +941,8 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
           onClick={() => setPracticeManual((v) => !v)}
           className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition ${
             practiceManual
-              ? 'border-[#F2B705]/50 bg-[#F2B705]/15 text-[#F2B705]'
-              : 'border-[#26262C] bg-[#0A0A0C] text-[#9A9AA6] hover:text-[#F4F4F5]'
+              ? 'border-[#F2B705]/60 bg-[#F2B705]/20 text-[#F2B705]'
+              : 'border-[#26262C] bg-[#0A0A0C]/70 text-[#9A9AA6] hover:text-[#F4F4F5]'
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -823,21 +950,37 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 border-b border-[#26262C] pb-4 sm:gap-2.5">
-        <div className="min-w-0 rounded-xl bg-[#0D0D11] p-2.5 sm:p-3">
-          <div className="truncate text-[11px] text-[#9A9AA6]">Диафрагма</div>
+      <div
+        className={`grid grid-cols-3 gap-2 border-b pb-3.5 sm:gap-2.5 ${
+          translucentSheet ? 'border-white/12' : 'border-[#26262C]'
+        }`}
+      >
+        <div
+          className={`min-w-0 rounded-xl p-2.5 sm:p-3 ${
+            translucentSheet ? 'bg-black/35' : 'bg-[#0D0D11]'
+          }`}
+        >
+          <div className="truncate text-[11px] text-[#B8B8C4]">Диафрагма</div>
           <div className="mt-1 truncate font-telemetry text-sm font-semibold text-[#F2B705] sm:text-lg">
             {displayAperture}
           </div>
         </div>
-        <div className="min-w-0 rounded-xl bg-[#0D0D11] p-2.5 sm:p-3">
-          <div className="truncate text-[11px] text-[#9A9AA6]">Выдержка</div>
+        <div
+          className={`min-w-0 rounded-xl p-2.5 sm:p-3 ${
+            translucentSheet ? 'bg-black/35' : 'bg-[#0D0D11]'
+          }`}
+        >
+          <div className="truncate text-[11px] text-[#B8B8C4]">Выдержка</div>
           <div className="mt-1 truncate font-telemetry text-sm font-semibold text-[#F4F4F5] sm:text-lg">
             {displayShutter}
           </div>
         </div>
-        <div className="min-w-0 rounded-xl bg-[#0D0D11] p-2.5 sm:p-3">
-          <div className="truncate text-[11px] text-[#9A9AA6]">Чувствит.</div>
+        <div
+          className={`min-w-0 rounded-xl p-2.5 sm:p-3 ${
+            translucentSheet ? 'bg-black/35' : 'bg-[#0D0D11]'
+          }`}
+        >
+          <div className="truncate text-[11px] text-[#B8B8C4]">Чувствит.</div>
           <div className="mt-1 truncate font-telemetry text-sm font-semibold text-[#F4F4F5] sm:text-base">
             {displayIso}
           </div>
@@ -845,11 +988,15 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
       </div>
 
       {practiceManual && (
-        <div className="space-y-3 border-b border-[#26262C] py-4">
+        <div
+          className={`space-y-2.5 border-b py-3.5 ${
+            translucentSheet ? 'border-white/12' : 'border-[#26262C]'
+          }`}
+        >
           <div>
             <div className="mb-1 flex justify-between text-xs">
-              <span className="text-[#9A9AA6]">Диафрагма (размытие фона)</span>
-              <span className="font-telemetry text-[#F2B705]">{APERTURE_STOPS[apertureIdx]}</span>
+              <span className="text-[#E4E4EC]">Диафрагма (размытие фона)</span>
+              <span className="font-telemetry font-semibold text-[#F2B705]">{APERTURE_STOPS[apertureIdx]}</span>
             </div>
             <input
               type="range"
@@ -862,8 +1009,8 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
           </div>
           <div>
             <div className="mb-1 flex justify-between text-xs">
-              <span className="text-[#9A9AA6]">Выдержка (заморозка движения)</span>
-              <span className="font-telemetry text-[#F4F4F5]">{SHUTTER_STOPS[shutterIdx]}</span>
+              <span className="text-[#E4E4EC]">Выдержка (заморозка движения)</span>
+              <span className="font-telemetry font-semibold text-[#F4F4F5]">{SHUTTER_STOPS[shutterIdx]}</span>
             </div>
             <input
               type="range"
@@ -876,8 +1023,8 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
           </div>
           <div>
             <div className="mb-1 flex justify-between text-xs">
-              <span className="text-[#9A9AA6]">ISO (яркость в темноте)</span>
-              <span className="font-telemetry text-[#F4F4F5]">{ISO_STOPS[isoIdx]}</span>
+              <span className="text-[#E4E4EC]">ISO (яркость в темноте)</span>
+              <span className="font-telemetry font-semibold text-[#F4F4F5]">{ISO_STOPS[isoIdx]}</span>
             </div>
             <input
               type="range"
@@ -891,20 +1038,26 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
         </div>
       )}
 
-      <div className="mt-3.5 space-y-2 text-sm">
-        <div className="flex items-center justify-between text-xs text-[#9A9AA6]">
+      <div className="mt-3 space-y-2 text-sm">
+        <div className="flex items-center justify-between text-xs text-[#C8C8D2]">
           <span>Оптика · {displayFocal}</span>
           <span>
             {aiAnalysis?.cameraSettings.whiteBalance ??
               (metrics ? `${metrics.colorTempK}K · ${metrics.warmthLabel}` : '5200K · Дневной')}
           </span>
         </div>
-        <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
-          {aiAnalysis?.cameraSettings.reason ??
-            metrics?.settingsReason ??
-            'Подбираем экспозицию под освещённость сцены...'}
-        </p>
-        <label className="mt-2 flex cursor-pointer items-center justify-between gap-2 border-t border-[#26262C] pt-3 text-xs text-[#D4D4DC]">
+        {!translucentSheet && (
+          <p className="text-[13px] leading-relaxed text-[#D4D4DC]">
+            {aiAnalysis?.cameraSettings.reason ??
+              metrics?.settingsReason ??
+              'Подбираем экспозицию под освещённость сцены...'}
+          </p>
+        )}
+        <label
+          className={`mt-2 flex cursor-pointer items-center justify-between gap-2 border-t pt-2.5 text-xs text-[#E4E4EC] ${
+            translucentSheet ? 'border-white/12' : 'border-[#26262C]'
+          }`}
+        >
           <span>Автосохранение JPG в телефон</span>
           <input
             type="checkbox"
@@ -1103,8 +1256,8 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             <span className="shrink-0 text-xs text-[#9A9AA6]">Масштаб позы</span>
             <input
               type="range"
-              min="0.8"
-              max="1.25"
+              min="0.5"
+              max="1.8"
               step="0.05"
               value={arScale}
               onChange={(e) => setArScale(Number(e.target.value))}
@@ -1113,6 +1266,21 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             <span className="font-telemetry w-9 shrink-0 text-right text-xs text-[#F4F4F5]">
               {Math.round(arScale * 100)}%
             </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#9A9AA6]">
+            <span>Можно сжимать и растягивать двумя пальцами прямо на экране</span>
+            {(arScale !== 1 || arOffset.x !== 0 || arOffset.y !== 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setArScale(1);
+                  setArOffset({ x: 0, y: 0 });
+                }}
+                className="shrink-0 font-medium text-[#F2B705] hover:underline"
+              >
+                Сбросить
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2 pt-1">
@@ -1499,9 +1667,11 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onWheel={handleViewfinderWheel}
             className={`relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-[#26262C] bg-[#050507] lg:flex-none lg:aspect-[4/3] ${
-              sourceType !== 'camera' ? 'cursor-grab active:cursor-grabbing' : ''
-            }`}
+              showArPose || sourceType !== 'camera' ? 'touch-none' : ''
+            } ${sourceType !== 'camera' ? 'cursor-grab active:cursor-grabbing' : ''}`}
           >
             {/* Camera Video Feed (Single mounted instance) */}
             {sourceType === 'camera' && (
@@ -1601,15 +1771,25 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               flipGolden={flipGolden}
             />
 
-            {/* Semi-Transparent AR Portrait Pose Overlay */}
+            {/* Semi-Transparent AR Portrait Pose Overlay (Pinch with 2 fingers to resize!) */}
             {showArPose && (
               <ARPoseOverlay
                 poseId={activePose.id}
                 opacity={arOpacity}
                 mirrored={arMirrored}
                 scale={arScale}
+                offsetX={arOffset.x}
+                offsetY={arOffset.y}
+                isInteracting={isArInteracting}
                 showCues={showArCues}
               />
+            )}
+
+            {/* Live Pinch Scale HUD */}
+            {showArPose && arScaleHud && (
+              <div className="pointer-events-none absolute top-12 left-1/2 z-30 -translate-x-1/2 rounded-full border border-[#F2B705]/60 bg-black/55 px-3 py-1 font-telemetry text-xs font-semibold text-[#F2B705] backdrop-blur-md">
+                {arScaleHud}
+              </div>
             )}
 
             {/* Top Viewfinder Optical Telemetry Scrim */}
@@ -2162,23 +2342,35 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
       {/* MOBILE ONLY: Overlay Bottom Sheets (Floats over bottom edge — camera viewfinder NEVER shifts!) */}
       {mobileSheet && (
         <div
-          className="fixed inset-0 z-50 flex items-end bg-black/50 backdrop-blur-[1px] lg:hidden"
+          className={`fixed inset-0 z-50 flex items-end transition-colors lg:hidden ${
+            mobileSheet === 'settings' && practiceManual
+              ? 'bg-transparent'
+              : mobileSheet === 'portrait' || mobileSheet === 'settings'
+                ? 'bg-black/20'
+                : 'bg-black/45 backdrop-blur-[1px]'
+          }`}
           role="dialog"
           aria-modal="true"
           onClick={() => setMobileSheet(null)}
         >
           <div
-            className="w-full max-h-[66dvh] overflow-y-auto rounded-t-3xl border-t border-[#2E2E36] bg-[#141418] px-4 pt-2.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl"
+            className={`w-full overflow-y-auto rounded-t-3xl border-t px-4 pt-2.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl transition ${
+              mobileSheet === 'settings' && practiceManual
+                ? 'max-h-[54dvh] border-white/20 bg-[#0A0A0C]/42 backdrop-blur-[8px]'
+                : mobileSheet === 'portrait'
+                  ? 'max-h-[58dvh] border-white/15 bg-[#121216]/72 backdrop-blur-md'
+                  : 'max-h-[66dvh] border-[#2E2E36] bg-[#141418]/92 backdrop-blur-md'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drag Handle */}
-            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#32323C]" />
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-white/25" />
 
             {/* Sheet Header */}
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold text-[#F4F4F5]">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-[#F4F4F5] drop-shadow-sm">
                 {mobileSheet === 'overlays' && 'Сетка и помощники'}
-                {mobileSheet === 'settings' && 'Свет, экспозиция и разбор'}
+                {mobileSheet === 'settings' && (practiceManual ? 'Свои крутилки (живой просмотр)' : 'Свет, экспозиция и разбор')}
                 {mobileSheet === 'portrait' && 'Портрет и AR-поза'}
                 {mobileSheet === 'scenes' && 'Учебные сцены и зум'}
                 {mobileSheet === 'mission' && 'Активная фото-миссия'}
@@ -2186,7 +2378,7 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileSheet(null)}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] active:scale-95"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/35 text-[#F4F4F5] active:scale-95"
                 aria-label="Закрыть панель"
               >
                 <X className="h-5 w-5" />
@@ -2307,8 +2499,8 @@ export const ViewfinderWorkspace: React.FC<ViewfinderWorkspaceProps> = ({
             {/* Sheet 2: Exposure Settings & Light/Composition Coach */}
             {mobileSheet === 'settings' && (
               <div className="space-y-3.5">
-                {renderExposureSettingsCard()}
-                {renderLightAndCompCard()}
+                {renderExposureSettingsCard(practiceManual)}
+                {!practiceManual && renderLightAndCompCard()}
               </div>
             )}
 

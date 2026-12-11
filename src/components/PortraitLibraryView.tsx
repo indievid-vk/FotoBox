@@ -100,10 +100,12 @@ const PoseStudyModal: React.FC<PoseStudyModalProps> = ({
   totalPoses,
 }) => {
   const [activeHotspotIdx, setActiveHotspotIdx] = useState(0);
+  const [showOverviewTab, setShowOverviewTab] = useState(false);
   const [photoLayer, setPhotoLayer] = useState<'pins' | 'clean' | 'ar'>('pins');
 
   useEffect(() => {
     setActiveHotspotIdx(0);
+    setShowOverviewTab(false);
   }, [pose.id]);
 
   useEffect(() => {
@@ -127,46 +129,80 @@ const PoseStudyModal: React.FC<PoseStudyModalProps> = ({
 
   const hotspots = pose.anatomy.hotspots;
   const activeHotspot = hotspots[activeHotspotIdx] ?? hotspots[0];
-  const ActivePartIcon = PART_META[activeHotspot.part].icon;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 p-1.5 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pose-study-title"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[94dvh] w-full max-w-[1060px] flex-col overflow-hidden rounded-t-2xl border border-[#26262C] bg-[#101014] shadow-2xl sm:max-h-[90dvh] sm:rounded-2xl"
+        className="flex h-[96dvh] w-full max-w-[940px] flex-col overflow-hidden rounded-2xl border border-[#26262C] bg-[#0B0B0E] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Modal Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#26262C] bg-[#141418] px-4 py-3 sm:px-6 sm:py-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-[#F2B705]">
+        {/* Row 1: Ultra-compact Header (fits on one line) */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#26262C] bg-[#141418] px-3 py-2 sm:px-5 sm:py-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[10px] font-medium text-[#F2B705] sm:text-[11px]">
               <span>
-                Поза {poseIndex + 1} из {totalPoses}
+                {poseIndex + 1}/{totalPoses}
               </span>
               <span className="text-[#52525E]">·</span>
-              <span className="text-[#9A9AA6]">{pose.framing}</span>
-              <span className="hidden text-[#52525E] sm:inline">·</span>
-              <span className="hidden text-[#9A9AA6] sm:inline">{pose.lightLabel}</span>
+              <span className="truncate text-[#9A9AA6]">{pose.framing}</span>
             </div>
             <h2
               id="pose-study-title"
-              className="mt-0.5 truncate text-base font-bold text-[#F4F4F5] sm:text-xl"
+              className="truncate text-sm font-bold text-[#F4F4F5] sm:text-base"
             >
               {pose.name}
             </h2>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Layer Switcher + Prev/Next + Close */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <div className="inline-flex rounded-lg border border-[#26262C] bg-[#0A0A0D] p-0.5">
+              <button
+                type="button"
+                onClick={() => setPhotoLayer('pins')}
+                title="Точки разбора"
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition ${
+                  photoLayer === 'pins' ? 'bg-[#F2B705] text-[#0A0A0C]' : 'text-[#9A9AA6] hover:text-white'
+                }`}
+              >
+                <ScanEye className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Точки</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhotoLayer('clean')}
+                title="Чистое фото"
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition ${
+                  photoLayer === 'clean' ? 'bg-[#F2B705] text-[#0A0A0C]' : 'text-[#9A9AA6] hover:text-white'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Фото</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhotoLayer('ar')}
+                title="AR-силуэт"
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition ${
+                  photoLayer === 'ar' ? 'bg-[#F2B705] text-[#0A0A0C]' : 'text-[#9A9AA6] hover:text-white'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">AR</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => onSelectAdjacent(-1)}
               aria-label="Предыдущая поза"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] transition hover:border-[#3A3A44] hover:text-white"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] transition hover:border-[#3A3A44] hover:text-white"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -174,7 +210,7 @@ const PoseStudyModal: React.FC<PoseStudyModalProps> = ({
               type="button"
               onClick={() => onSelectAdjacent(1)}
               aria-label="Следующая поза"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] transition hover:border-[#3A3A44] hover:text-white"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] transition hover:border-[#3A3A44] hover:text-white"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -182,294 +218,177 @@ const PoseStudyModal: React.FC<PoseStudyModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Закрыть разбор позы"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] transition hover:border-[#F2B705]/50 hover:text-white"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] transition hover:border-[#F2B705]/50 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
-            {/* LEFT: Interactive Real Photo with Numbered Anatomical Pins */}
-            <div className="flex flex-col items-center lg:col-span-5">
-              {/* Layer Switcher */}
-              <div className="mb-3 flex w-full max-w-[420px] rounded-xl border border-[#26262C] bg-[#141418] p-1">
-                <button
-                  type="button"
-                  onClick={() => setPhotoLayer('pins')}
-                  className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition ${
-                    photoLayer === 'pins'
-                      ? 'bg-[#26262C] text-[#F2B705]'
-                      : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
-                  }`}
-                >
-                  <ScanEye className="h-3.5 w-3.5 shrink-0" />
-                  Точки разбора
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPhotoLayer('clean')}
-                  className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition ${
-                    photoLayer === 'clean'
-                      ? 'bg-[#26262C] text-[#F2B705]'
-                      : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
-                  }`}
-                >
-                  <Eye className="h-3.5 w-3.5 shrink-0" />
-                  Чистое фото
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPhotoLayer('ar')}
-                  className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition ${
-                    photoLayer === 'ar'
-                      ? 'bg-[#26262C] text-[#F2B705]'
-                      : 'text-[#9A9AA6] hover:text-[#F4F4F5]'
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5 shrink-0" />
-                  AR-силуэт
-                </button>
-              </div>
+        {/* Row 2: Full-Viewport Single-Screen Photo Stage with Translucent Numbers + Adjacent Labels */}
+        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#060608] p-1.5 sm:p-3">
+          <div className="relative inline-block max-h-full max-w-full">
+            <img
+              src={pose.referenceImageUrl}
+              alt={`Реальное фото позы: ${pose.name}`}
+              referrerPolicy="no-referrer"
+              className={`block max-h-[calc(96dvh-230px)] w-auto max-w-full rounded-xl object-contain select-none transition duration-200 sm:max-h-[calc(96dvh-215px)] ${
+                photoLayer === 'ar' ? 'opacity-35' : 'opacity-100'
+              }`}
+            />
 
-              {/* Exact Natural Aspect Photo Container for 100% Accurate Pin Placement */}
-              <div className="relative w-full max-w-[420px] overflow-hidden rounded-2xl border border-[#26262C] bg-[#0A0A0D]">
-                <img
-                  src={pose.referenceImageUrl}
-                  alt={`Реальное фото позы: ${pose.name}`}
-                  referrerPolicy="no-referrer"
-                  className={`block h-auto w-full select-none transition duration-200 ${
-                    photoLayer === 'ar' ? 'opacity-35' : 'opacity-100'
-                  }`}
-                />
+            {photoLayer === 'ar' && (
+              <ARPoseOverlay poseId={pose.id} opacity={0.95} showCues={true} />
+            )}
 
-                {photoLayer === 'ar' && (
-                  <ARPoseOverlay poseId={pose.id} opacity={0.95} showCues={true} />
-                )}
-
-                {photoLayer === 'pins' &&
-                  hotspots.map((hotspot, idx) => {
-                    const isSelected = idx === activeHotspotIdx;
-                    return (
-                      <button
-                        key={`${pose.id}-${hotspot.part}-${idx}`}
-                        type="button"
-                        onClick={() => setActiveHotspotIdx(idx)}
-                        style={{ left: `${hotspot.x}%`, top: `${hotspot.y}%` }}
-                        aria-label={`Точка ${idx + 1}: ${hotspot.label}`}
-                        className={`group absolute flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 text-xs font-bold shadow-lg transition ${
+            {photoLayer === 'pins' &&
+              hotspots.map((hotspot, idx) => {
+                const isSelected = !showOverviewTab && idx === activeHotspotIdx;
+                const placeLeft = hotspot.x >= 52;
+                return (
+                  <div
+                    key={`${pose.id}-${hotspot.part}-${idx}`}
+                    style={{ left: `${hotspot.x}%`, top: `${hotspot.y}%` }}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 ${
+                      isSelected ? 'z-30' : 'z-20'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOverviewTab(false);
+                        setActiveHotspotIdx(idx);
+                      }}
+                      aria-label={`Точка ${idx + 1}: ${hotspot.label}`}
+                      className="group relative flex items-center"
+                    >
+                      {/* Translucent Number Badge */}
+                      <span
+                        className={`flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-bold shadow-md backdrop-blur-[3px] transition sm:h-8 sm:w-8 sm:text-xs ${
                           isSelected
-                            ? 'z-20 scale-110 border-white bg-[#F2B705] text-[#0A0A0C] ring-4 ring-[#F2B705]/35'
-                            : 'z-10 border-[#F2B705] bg-[#0A0A0C]/85 text-[#F4F4F5] hover:scale-105 hover:bg-[#F2B705] hover:text-[#0A0A0C]'
+                            ? 'scale-105 border-white/90 bg-[#F2B705]/72 text-[#0A0A0C] ring-4 ring-[#F2B705]/25'
+                            : 'border-[#F2B705]/70 bg-[#0A0A0C]/42 text-white/90 group-hover:bg-[#F2B705]/55 group-hover:text-[#0A0A0C]'
                         }`}
                       >
                         {idx + 1}
-                      </button>
-                    );
-                  })}
-              </div>
+                      </span>
 
-              <p className="mt-2.5 text-center text-xs text-[#9A9AA6]">
-                Нажимайте на номера прямо на фото, чтобы увидеть разбор положения тела
-              </p>
-
-              {/* Recommended Camera Settings */}
-              <div className="mt-3 grid w-full max-w-[420px] grid-cols-4 gap-1.5 rounded-xl border border-[#26262C] bg-[#141418] p-2.5 text-center">
-                <div>
-                  <div className="text-[10px] text-[#71717E]">Диафрагма</div>
-                  <div className="font-telemetry mt-0.5 text-xs font-semibold text-[#F4F4F5]">
-                    {pose.recommendedSettings.aperture}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#71717E]">Выдержка</div>
-                  <div className="font-telemetry mt-0.5 text-xs font-semibold text-[#F4F4F5]">
-                    {pose.recommendedSettings.shutter}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#71717E]">ISO</div>
-                  <div className="font-telemetry mt-0.5 text-xs font-semibold text-[#F4F4F5]">
-                    {pose.recommendedSettings.iso.replace('ISO ', '')}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#71717E]">Фокусное</div>
-                  <div className="font-telemetry mt-0.5 text-xs font-semibold text-[#F4F4F5]">
-                    {pose.recommendedSettings.focalLength}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* RIGHT: Anatomical Breakdown (How + Why) */}
-            <div className="min-w-0 space-y-4 lg:col-span-7">
-              {/* Body-part Selector Buttons */}
-              <div>
-                <div className="mb-2 text-xs font-medium text-[#9A9AA6]">
-                  Выберите зону для детального разбора:
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {hotspots.map((hotspot, idx) => {
-                    const meta = PART_META[hotspot.part];
-                    const Icon = meta.icon;
-                    const isSelected = idx === activeHotspotIdx;
-                    return (
-                      <button
-                        key={`${pose.id}-tab-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          setActiveHotspotIdx(idx);
-                          if (photoLayer === 'clean') setPhotoLayer('pins');
-                        }}
-                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                      {/* Adjacent On-Photo Label directly beside the number */}
+                      <span
+                        className={`absolute top-1/2 -translate-y-1/2 w-max max-w-[118px] rounded-lg border px-1.5 py-0.5 text-[10px] leading-[1.2] font-medium shadow-md backdrop-blur-[4px] transition sm:max-w-[168px] sm:px-2 sm:py-1 sm:text-[11px] ${
+                          placeLeft ? 'right-full mr-1.5 text-right' : 'left-full ml-1.5 text-left'
+                        } ${
                           isSelected
-                            ? 'border-[#F2B705] bg-[#F2B705] text-[#0A0A0C]'
-                            : 'border-[#26262C] bg-[#141418] text-[#D4D4DC] hover:border-[#3A3A44] hover:text-white'
+                            ? 'border-[#F2B705]/75 bg-[#0A0A0C]/72 text-[#F2B705]'
+                            : 'border-white/15 bg-[#0A0A0C]/46 text-[#F4F4F5]/92 group-hover:bg-[#0A0A0C]/68'
                         }`}
                       >
-                        <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
-                            isSelected ? 'bg-[#0A0A0C]/15 text-[#0A0A0C]' : 'bg-[#26262C] text-[#F2B705]'
-                          }`}
-                        >
-                          {idx + 1}
-                        </span>
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span>{meta.short}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Active Hotspot Detail Card */}
-              <div className="rounded-2xl border border-[#F2B705]/45 bg-[#16161C] p-4 sm:p-5">
-                <div className="flex items-start gap-3">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F2B705] text-sm font-bold text-[#0A0A0C]">
-                    {activeHotspotIdx + 1}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#F2B705]">
-                      <ActivePartIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{PART_META[activeHotspot.part].full}</span>
-                    </div>
-                    <h3 className="mt-0.5 text-base font-bold text-[#F4F4F5] sm:text-lg">
-                      {activeHotspot.label}
-                    </h3>
+                        {hotspot.label}
+                      </span>
+                    </button>
                   </div>
-                </div>
-
-                <div className="mt-4 space-y-3 text-sm leading-relaxed">
-                  <div className="rounded-xl border border-[#26262C] bg-[#0D0D11] p-3.5">
-                    <div className="text-xs font-semibold tracking-wide text-[#F4F4F5] uppercase">
-                      Как расположить
-                    </div>
-                    <p className="mt-1.5 text-[#E4E4EC]">{activeHotspot.how}</p>
-                  </div>
-
-                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-emerald-400 uppercase">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      <span>Почему так правильно</span>
-                    </div>
-                    <p className="mt-1.5 text-[#E4E4EC]">{activeHotspot.why}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick List of All Body Parts for Scanning */}
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-[#9A9AA6]">Все точки этой позы</div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {hotspots.map((hotspot, idx) => {
-                    const isSelected = idx === activeHotspotIdx;
-                    return (
-                      <button
-                        key={`${pose.id}-summary-${idx}`}
-                        type="button"
-                        onClick={() => setActiveHotspotIdx(idx)}
-                        className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
-                          isSelected
-                            ? 'border-[#F2B705]/60 bg-[#F2B705]/10'
-                            : 'border-[#26262C] bg-[#141418] hover:border-[#3A3A44]'
-                        }`}
-                      >
-                        <span
-                          className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-                            isSelected ? 'bg-[#F2B705] text-[#0A0A0C]' : 'bg-[#26262C] text-[#D4D4DC]'
-                          }`}
-                        >
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#F4F4F5]">{hotspot.label}</div>
-                          <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[#9A9AA6]">
-                            {hotspot.why}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Overall Why It Works + Common Mistake */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-[#26262C] bg-[#141418] p-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F2B705]">
-                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                    <span>Главный секрет позы</span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#D4D4DC]">
-                    {pose.anatomy.whyItWorks}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-rose-500/25 bg-rose-500/[0.06] p-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-300">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span>Частая ошибка (как не надо)</span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#E4D4D8]">
-                    {pose.anatomy.avoidMistake}
-                  </p>
-                </div>
-              </div>
-
-              {/* Camera Angle & Lighting Note */}
-              <div className="rounded-xl border border-[#26262C] bg-[#141418] p-3.5 text-xs leading-relaxed text-[#D4D4DC]">
-                <p>
-                  <span className="font-semibold text-[#F4F4F5]">Ракурс фотографа: </span>
-                  {pose.angleTip}
-                </p>
-                <p className="mt-2">
-                  <span className="font-semibold text-[#F4F4F5]">Свет: </span>
-                  {pose.lightingTip}
-                </p>
-              </div>
-            </div>
+                );
+              })}
           </div>
         </div>
 
-        {/* Sticky Bottom CTA Bar */}
-        <div className="flex flex-col gap-2 border-t border-[#26262C] bg-[#141418] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="text-xs text-[#9A9AA6]">
-            Откройте эту позу как полупрозрачный AR-контур прямо поверх вашей камеры
+        {/* Row 3: Compact Single-Screen Bottom Dock (No Scroll Required) */}
+        <div className="shrink-0 space-y-2 border-t border-[#26262C] bg-[#121216] px-3 py-2.5 sm:px-5 sm:py-3">
+          {/* Point Selector Chips + Camera Telemetry */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
+              {hotspots.map((hotspot, idx) => {
+                const meta = PART_META[hotspot.part];
+                const Icon = meta.icon;
+                const isSelected = !showOverviewTab && idx === activeHotspotIdx;
+                return (
+                  <button
+                    key={`${pose.id}-tab-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setShowOverviewTab(false);
+                      setActiveHotspotIdx(idx);
+                      if (photoLayer === 'clean') setPhotoLayer('pins');
+                    }}
+                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition ${
+                      isSelected
+                        ? 'border-[#F2B705] bg-[#F2B705] text-[#0A0A0C]'
+                        : 'border-[#26262C] bg-[#0D0D11] text-[#D4D4DC] hover:border-[#3A3A44]'
+                    }`}
+                  >
+                    <span>{idx + 1}.</span>
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span>{meta.short}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setShowOverviewTab((v) => !v)}
+                className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition ${
+                  showOverviewTab
+                    ? 'border-[#F2B705] bg-[#F2B705]/20 text-[#F2B705]'
+                    : 'border-[#26262C] bg-[#0D0D11] text-[#9A9AA6] hover:text-[#F4F4F5]'
+                }`}
+              >
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span>Секрет и ошибка</span>
+              </button>
+            </div>
+
+            <div className="font-telemetry hidden text-[11px] text-[#9A9AA6] md:block">
+              {pose.recommendedSettings.aperture} · {pose.recommendedSettings.shutter} ·{' '}
+              {pose.recommendedSettings.iso} · {pose.recommendedSettings.focalLength}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onLaunchPoseInAr(pose.id);
-            }}
-            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#F2B705] px-5 py-2.5 text-sm font-semibold text-[#0A0A0C] transition hover:brightness-105 active:scale-[0.98] sm:w-auto"
-          >
-            <Camera className="h-4 w-4" />
-            Открыть в AR-видоискателе
-          </button>
+
+          {/* Concise Active Point OR Secret/Mistake + AR Launch Button */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            {!showOverviewTab ? (
+              <div className="min-w-0 flex-1 space-y-1 text-[11px] leading-snug sm:text-xs">
+                <p className="text-[#F4F4F5]">
+                  <span className="font-semibold text-[#F2B705]">
+                    {activeHotspotIdx + 1}. Как:{' '}
+                  </span>
+                  {activeHotspot.how}
+                </p>
+                <p className="text-[#D4D4DC]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
+                    <CheckCircle2 className="inline h-3 w-3" />
+                    Почему:
+                  </span>{' '}
+                  {activeHotspot.why}
+                </p>
+              </div>
+            ) : (
+              <div className="min-w-0 flex-1 space-y-1 text-[11px] leading-snug sm:text-xs">
+                <p className="text-[#F4F4F5]">
+                  <span className="font-semibold text-[#F2B705]">Секрет: </span>
+                  {pose.anatomy.whyItWorks}
+                </p>
+                <p className="text-[#E4D4D8]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-rose-300">
+                    <AlertTriangle className="inline h-3 w-3" />
+                    Не надо:
+                  </span>{' '}
+                  {pose.anatomy.avoidMistake}
+                </p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLaunchPoseInAr(pose.id);
+              }}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#F2B705] px-4 text-xs font-semibold text-[#0A0A0C] transition hover:brightness-105 active:scale-[0.98]"
+            >
+              <Camera className="h-4 w-4" />
+              В AR-камеру
+            </button>
+          </div>
         </div>
       </div>
     </div>

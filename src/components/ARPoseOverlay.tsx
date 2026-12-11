@@ -4,7 +4,10 @@ interface ARPoseOverlayProps {
   poseId: string;
   opacity?: number; // 0.15 - 0.9
   mirrored?: boolean;
-  scale?: number; // 0.8 - 1.25
+  scale?: number; // 0.5 - 1.8
+  offsetX?: number;
+  offsetY?: number;
+  isInteracting?: boolean;
   showCues?: boolean;
   className?: string;
 }
@@ -14,10 +17,13 @@ export const ARPoseOverlay: React.FC<ARPoseOverlayProps> = ({
   opacity = 0.62,
   mirrored = false,
   scale = 1,
+  offsetX = 0,
+  offsetY = 0,
+  isInteracting = false,
   showCues = true,
   className = '',
 }) => {
-  const transformStyle = `scale(${mirrored ? -scale : scale}, ${scale})`;
+  const transformStyle = `translate(${offsetX}px, ${offsetY}px) scale(${mirrored ? -scale : scale}, ${scale})`;
 
   return (
     <div
@@ -27,7 +33,7 @@ export const ARPoseOverlay: React.FC<ARPoseOverlayProps> = ({
     >
       <svg
         viewBox="0 0 400 300"
-        className="h-full w-full transition-transform duration-200 ease-out"
+        className={`h-full w-full ${isInteracting ? 'transition-none' : 'transition-transform duration-150 ease-out'}`}
         style={{ transform: transformStyle }}
         fill="none"
       >
